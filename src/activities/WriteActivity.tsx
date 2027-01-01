@@ -6,8 +6,6 @@ import { Button, cardShadow, Icon } from "../ui";
 import { countWords } from "./helpers";
 import type { ActivityViewProps } from "./types";
 
-const TARGET_WORDS = 25;
-
 export function WriteActivity({
   initialJournal,
   onSaveJournal,
@@ -18,8 +16,6 @@ export function WriteActivity({
   const [savedFlag, setSavedFlag] = useState(false);
 
   const words = countWords(text);
-  const progress = Math.min(1, words / TARGET_WORDS);
-  const unlocked = words >= TARGET_WORDS;
 
   return (
     <View style={{ gap: 14 }}>
@@ -37,30 +33,17 @@ export function WriteActivity({
             MICRO-JOURNAL · ON-DEVICE
           </Text>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Icon name="lock" size={12} color={palette.muted} />
-            <Text style={[s.count, { color: unlocked ? palette.accent : palette.ink }]}>
-              {words} / {TARGET_WORDS} words
+            <Icon name="book-open" size={13} color={palette.muted} />
+            <Text style={[s.count, { color: palette.ink }]}>
+              {words} {words === 1 ? "word" : "words"}
             </Text>
           </View>
-        </View>
-
-        <View style={[s.progressTrack, { backgroundColor: palette.border }]}>
-          <View
-            style={[
-              s.progressFill,
-              {
-                width: `${progress * 100}%`,
-                backgroundColor: unlocked ? palette.accent : palette.terracotta,
-              },
-            ]}
-          />
         </View>
 
         <TextInput
           accessibilityLabel="Micro-journal note"
           multiline
-          maxLength={2000}
-          placeholder="Right now, I notice…"
+          placeholder="Write as little or as much as you like…"
           placeholderTextColor={palette.muted}
           value={text}
           onChangeText={(value) => {
@@ -71,7 +54,7 @@ export function WriteActivity({
             s.input,
             {
               backgroundColor: palette.surface,
-              borderColor: unlocked ? palette.accent : palette.border,
+              borderColor: palette.border,
               color: palette.ink,
             },
           ]}
@@ -89,8 +72,7 @@ export function WriteActivity({
           }}
         />
         <Text style={{ fontSize: 12, color: palette.muted }}>
-          Saved strictly in AsyncStorage on this device and viewable in your You
-          tab history.
+          No word limits — saved strictly on this device in your You tab history.
         </Text>
       </View>
 
@@ -98,20 +80,20 @@ export function WriteActivity({
 
       <Button
         icon="check"
-        title={
-          unlocked
-            ? "Finish activity"
-            : `Write ${TARGET_WORDS - words} more ${TARGET_WORDS - words === 1 ? "word" : "words"} to unlock`
-        }
-        disabled={!unlocked}
+        title="Finish activity"
         onPress={() => {
           onSaveJournal(text);
-          onFinish(`Saved ${words}-word private journal entry.`, {
-            type: "write",
-            timestamp: Date.now(),
-            wordCount: words,
-            excerpt: text.trim().slice(0, 120),
-          });
+          onFinish(
+            words > 0
+              ? `Saved ${words}-word private journal entry.`
+              : "Completed quiet reflection page.",
+            {
+              type: "write",
+              timestamp: Date.now(),
+              wordCount: words,
+              excerpt: text.trim().slice(0, 120),
+            },
+          );
         }}
       />
     </View>
@@ -135,10 +117,8 @@ const s = StyleSheet.create({
   },
   eyebrow: { fontSize: 10, fontWeight: "700", letterSpacing: 1.6 },
   count: { fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  progressTrack: { height: 7, borderRadius: 4, overflow: "hidden" },
-  progressFill: { height: 7, borderRadius: 4 },
   input: {
-    minHeight: 175,
+    minHeight: 195,
     padding: 15,
     borderRadius: 16,
     borderWidth: 1.5,

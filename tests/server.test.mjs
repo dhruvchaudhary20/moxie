@@ -4,6 +4,7 @@ import { createApi } from "../server/app.mjs";
 
 const ADMIN_USERNAME = "owner_admin";
 const ADMIN_EMAIL = "admin@moxie.test";
+process.env.OWNER_ADMIN_EMAIL = ADMIN_EMAIL;
 const ADMIN_PASS = "AdminPass!2027";
 const SAMPLE_DOC = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -403,13 +404,39 @@ test("multi-user mood rooms, inbox notifications, E2EE peer flag, support ticket
   const secondAdmin = await call("/api/admin/admins", adminToken, {
     username: "ops_admin",
     email: "ops@moxie.test",
-    phone: "+918888888888",
-    password: "OpsStrong!Password1",
     confirmPhrase: "CONFIRM",
     adminUsername: ADMIN_USERNAME,
     adminPassword: ADMIN_PASS,
   });
   assert.equal(secondAdmin.status, 201);
+  assert.equal(secondAdmin.data.admin.mustChangePassword, true);
+  assert.equal(secondAdmin.data.admin.canAddAdmins, false);
+
+  // Added admin logs in with default ADMIN_PASS, must change password first
+  const opsLogin = await call("/api/admin/login", null, {
+    username: "ops_admin",
+    password: "ADMIN_PASS",
+  });
+  assert.equal(opsLogin.status, 200);
+  assert.equal(opsLogin.data.admin.mustChangePassword, true);
+  assert.equal((await call("/api/admin/overview", opsLogin.data.token)).status, 403);
+
+  const opsChanged = await call("/api/admin/change-password", opsLogin.data.token, {
+    newPassword: "OpsStrong!Password1",
+  });
+  assert.equal(opsChanged.status, 200);
+  assert.equal(opsChanged.data.admin.mustChangePassword, false);
+  assert.equal((await call("/api/admin/overview", opsLogin.data.token)).status, 200);
+
+  // Non-owner admin cannot add more admins (generic 403)
+  const denied = await call("/api/admin/admins", opsLogin.data.token, {
+    username: "unauth_admin",
+    email: "nope@moxie.test",
+    confirmPhrase: "CONFIRM",
+    adminUsername: "ops_admin",
+    adminPassword: "OpsStrong!Password1",
+  });
+  assert.equal(denied.status, 403);
 
   // Admin audit log & DB explorer work
   const dbRes = await call("/api/admin/db/admin_audit_logs", adminToken);

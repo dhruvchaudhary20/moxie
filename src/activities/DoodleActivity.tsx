@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   PanResponder,
   Platform,
@@ -9,20 +9,41 @@ import {
   type GestureResponderEvent,
   type GestureResponderHandlers,
 } from "react-native";
-import Svg, { Path } from "react-native-svg";
+import Svg, { Circle, Path } from "react-native-svg";
 import { useTheme } from "../theme";
 import { Button, cardShadow, Icon } from "../ui";
 import { pointsToSvgPath, polylineLength, type Point } from "./helpers";
 import type { ActivityViewProps } from "./types";
 
-const MIN_STROKES = 8;
-const STROKE_COLORS = ["#4E3A2D", "#C8674B", "#7E834B", "#4E6B82"];
+const PRESET_LIGHT = ["#2E241E", "#C8674B", "#7E834B", "#4E6B82", "#CE9334", "#75526B"];
+const PRESET_DARK = ["#F6F0D8", "#E4886A", "#A4AD6C", "#87A6C0", "#EAB456", "#BC92B0"];
 
 type Stroke = {
   points: Point[];
   color: string;
   length: number;
 };
+
+function hslToHex(h: number, s: number, l: number): string {
+  const sn = s / 100;
+  const ln = l / 100;
+  const c = (1 - Math.abs(2 * ln - 1)) * sn;
+  const hp = ((h % 360) + 360) % 360 / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  let r = 0, g = 0, b = 0;
+  if (hp < 1) [r, g, b] = [c, x, 0];
+  else if (hp < 2) [r, g, b] = [x, c, 0];
+  else if (hp < 3) [r, g, b] = [0, c, x];
+  else if (hp < 4) [r, g, b] = [0, x, c];
+  else if (hp < 5) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  const m = ln - c / 2;
+  const toHex = (v: number) =>
+    Math.round((v + m) * 255)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
+}
 
 function getPoint(evt: GestureResponderEvent): Point {
   const ne = evt.nativeEvent as GestureResponderEvent["nativeEvent"] & {
@@ -35,15 +56,180 @@ function getPoint(evt: GestureResponderEvent): Point {
   return { x: ne.locationX, y: ne.locationY };
 }
 
+function slicePath(cx: number, cy: number, rOuter: number, rInner: number, startDeg: number, endDeg: number) {
+  const rad = (d: number) => ((d - 90) * Math.PI) / 180;
+  const x1 = cx + rOuter * Math.cos(rad(startDeg));
+  const y1 = cy + rOuter * Math.sin(rad(startDeg));
+  const x2 = cx + rOuter * Math.cos(rad(endDeg));
+  const y2 = cy + rOuter * Math.sin(rad(endDeg));
+  const x3 = cx + rInner * Math.cos(rad(endDeg));
+  const y3 = cy + rInner * Math.sin(rad(endDeg));
+  const x4 = cx + rInner * Math.cos(rad(startDeg));
+  const y4 = cy + rInner * Math.sin(rad(startDeg));
+  return `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${rOuter} ${rOuter} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)} L ${x3.toFixed(1)} ${y3.toFixed(1)} A ${rInner} ${rInner} 0 0 0 ${x4.toFixed(1)} ${y4.toFixed(1)} Z`;
+}
+
+const WHEEL_SIZE = 168;
+const WHEEL_C = WHEEL_SIZE / 2;
+
+function ColorWheel({
+  color,
+  onSelect,
+}: {
+  color: string;
+  onSelect: (hex: string) => void;
+}) {
+  const { palette } = useTheme();
+  const [hue, setHue] = useState(14);
+  const [lightness, setLightness] = useState(52);
+  const [wheelHandlers, setWheelHandlers] = useState<GestureResponderHandlers>({});
+  const wheelRef = useRef<React.ElementRef<typeof View>>(null);
+  const lightnessRef = useRef(lightness);
+  const onSelectRef = useRef(onSelect);
+  useEffect(() => {
+    lightnessRef.current = lightness;
+  }, [lightness]);
+  useEffect(() => {
+    onSelectRef.current = onSelect;
+  }, [onSelect]);
+
+  const segments = useMemo(
+    () =>
+      Array.from({ length: 36 }, (_, i) => ({
+        i,
+        d: slicePath(WHEEL_C, WHEEL_C, 78, 44, i * 10 - 0.8, (i + 1) * 10 + 0.8),
+        fill: hslToHex(i * 10, 82, lightness),
+      })),
+    [lightness],
+  );
+
+  useEffect(() => {
+    const pickHue = (evt: GestureResponderEvent) => {
+      let lx = 0;
+      let ly = 0;
+      if (Platform.OS === "web") {
+        const node = wheelRef.current as unknown as HTMLElement | null;
+        const ne = evt.nativeEvent as GestureResponderEvent["nativeEvent"] & {
+          clientX?: number;
+          clientY?: number;
+        };
+        if (
+          node &&
+          typeof node.getBoundingClientRect === "function" &&
+          typeof ne.clientX === "number" &&
+          typeof ne.clientY === "number"
+        ) {
+          const rect = node.getBoundingClientRect();
+          lx = ne.clientX - rect.left;
+          ly = ne.clientY - rect.top;
+        } else {
+          const pt = getPoint(evt);
+          lx = pt.x;
+          ly = pt.y;
+        }
+      } else {
+        const pt = getPoint(evt);
+        lx = pt.x;
+        ly = pt.y;
+      }
+      const dx = lx - WHEEL_C;
+      const dy = ly - WHEEL_C;
+      const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 90 + 360) % 360;
+      setHue(deg);
+      onSelectRef.current(hslToHex(deg, 82, lightnessRef.current));
+    };
+
+    const responder = PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: pickHue,
+      onPanResponderMove: pickHue,
+    });
+    setWheelHandlers(responder.panHandlers);
+  }, []);
+
+  const rad = ((hue - 90) * Math.PI) / 180;
+  const knobX = WHEEL_C + 61 * Math.cos(rad);
+  const knobY = WHEEL_C + 61 * Math.sin(rad);
+
+  const shades = [22, 36, 52, 68, 82];
+
+  return (
+    <View
+      style={[
+        s.wheelCard,
+        { backgroundColor: palette.card, borderColor: palette.border },
+      ]}
+    >
+      <View style={s.wheelRow}>
+        <View
+          ref={wheelRef}
+          style={[
+            { width: WHEEL_SIZE, height: WHEEL_SIZE },
+            Platform.OS === "web"
+              ? ({ touchAction: "none", userSelect: "none", cursor: "crosshair" } as object)
+              : null,
+          ]}
+          {...wheelHandlers}
+        >
+          <Svg width={WHEEL_SIZE} height={WHEEL_SIZE} viewBox={`0 0 ${WHEEL_SIZE} ${WHEEL_SIZE}`} pointerEvents="none">
+            {segments.map((seg) => (
+              <Path key={seg.i} d={seg.d} fill={seg.fill} />
+            ))}
+            <Circle cx={WHEEL_C} cy={WHEEL_C} r={34} fill={color} stroke={palette.border} strokeWidth={2} />
+            <Circle cx={knobX} cy={knobY} r={8} fill="#FFFFFF" stroke="#111522" strokeWidth={2.5} />
+          </Svg>
+        </View>
+
+        <View style={{ flex: 1, gap: 10 }}>
+          <Text style={{ fontSize: 11, fontWeight: "700", letterSpacing: 1, color: palette.muted }}>
+            SELECTED COLOR
+          </Text>
+          <Text style={{ fontSize: 15, fontWeight: "800", color: palette.ink, fontVariant: ["tabular-nums"] }}>
+            {color}
+          </Text>
+          <Text style={{ fontSize: 11, fontWeight: "700", color: palette.muted }}>
+            Brightness
+          </Text>
+          <View style={s.shadeRow}>
+            {shades.map((lv) => {
+              const hex = hslToHex(hue, 82, lv);
+              const active = Math.abs(lightness - lv) < 4;
+              return (
+                <Pressable
+                  key={lv}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Brightness ${lv}%`}
+                  onPress={() => {
+                    setLightness(lv);
+                    onSelect(hex);
+                  }}
+                  style={[
+                    s.shadeDot,
+                    {
+                      backgroundColor: hex,
+                      borderColor: active ? palette.ink : palette.border,
+                      borderWidth: active ? 2.5 : 1,
+                    },
+                  ]}
+                />
+              );
+            })}
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export function DoodleActivity({ onFinish }: ActivityViewProps) {
   const { palette, isDark } = useTheme();
-  const paletteColors = isDark
-    ? ["#F3EADB", "#E4886A", "#A4AD6C", "#87A6C0"]
-    : STROKE_COLORS;
+  const paletteColors = isDark ? PRESET_DARK : PRESET_LIGHT;
 
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [activePoints, setActivePoints] = useState<Point[]>([]);
   const [strokeColor, setStrokeColor] = useState(paletteColors[1]);
+  const [wheelOpen, setWheelOpen] = useState(false);
   const [panHandlers, setPanHandlers] = useState<GestureResponderHandlers>({});
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const canvasRef = useRef<React.ElementRef<typeof View>>(null);
@@ -116,8 +302,6 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
   const totalLength = Math.round(
     strokes.reduce((sum, item) => sum + item.length, 0),
   );
-  const progress = Math.min(1, strokes.length / MIN_STROKES);
-  const unlocked = strokes.length >= MIN_STROKES;
 
   return (
     <View style={{ gap: 14 }}>
@@ -132,25 +316,11 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
       >
         <View style={s.topRow}>
           <Text style={[s.eyebrow, { color: palette.terracotta }]}>
-            DRAWING CANVAS
+            PAINTING &amp; DOODLE CANVAS
           </Text>
           <Text style={[s.count, { color: palette.ink }]}>
-            {strokes.length} / {MIN_STROKES} strokes · {totalLength}px
+            {strokes.length} {strokes.length === 1 ? "stroke" : "strokes"} · {totalLength}px
           </Text>
-        </View>
-
-        <View style={[s.progressTrack, { backgroundColor: palette.border }]}>
-          <View
-            style={[
-              s.progressFill,
-              {
-                width: `${progress * 100}%`,
-                backgroundColor: unlocked
-                  ? palette.accent
-                  : palette.terracotta,
-              },
-            ]}
-          />
         </View>
 
         <View
@@ -183,7 +353,7 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
             <View pointerEvents="none" style={s.emptyHint}>
               <Icon name="edit-3" size={24} color={palette.muted} />
               <Text style={{ color: palette.muted, fontSize: 13 }}>
-                Draw freely here — {MIN_STROKES} strokes unlock finish
+                Draw freely — no stroke limits
               </Text>
             </View>
           )}
@@ -223,7 +393,7 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
         <View style={s.toolbar}>
           <View style={s.swatchRow}>
             {paletteColors.map((hex) => {
-              const active = strokeColor === hex;
+              const active = strokeColor.toUpperCase() === hex.toUpperCase();
               return (
                 <Pressable
                   key={hex}
@@ -242,6 +412,38 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
                 />
               );
             })}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open color wheel"
+              onPress={() => setWheelOpen((v) => !v)}
+              style={[
+                s.wheelToggle,
+                {
+                  backgroundColor: wheelOpen ? palette.accent : palette.card,
+                  borderColor: wheelOpen ? palette.accent : palette.border,
+                },
+              ]}
+            >
+              <View
+                style={{
+                  width: 14,
+                  height: 14,
+                  borderRadius: 7,
+                  backgroundColor: strokeColor,
+                  borderWidth: 1.5,
+                  borderColor: "#FFF",
+                }}
+              />
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: "700",
+                  color: wheelOpen ? (isDark ? "#14110E" : "#FFFBF0") : palette.ink,
+                }}
+              >
+                Color wheel
+              </Text>
+            </Pressable>
           </View>
           <View style={{ flexDirection: "row", gap: 8 }}>
             <Button
@@ -262,16 +464,13 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
             />
           </View>
         </View>
+
+        {wheelOpen && <ColorWheel color={strokeColor} onSelect={setStrokeColor} />}
       </View>
 
       <Button
         icon="check"
-        title={
-          unlocked
-            ? "Finish activity"
-            : `Draw ${MIN_STROKES - strokes.length} more ${MIN_STROKES - strokes.length === 1 ? "stroke" : "strokes"} to unlock`
-        }
-        disabled={!unlocked}
+        title="Finish activity"
         onPress={() => {
           const usedColors = [...new Set(strokes.map((st) => st.color))];
           const pathSummary = strokes
@@ -312,8 +511,6 @@ const s = StyleSheet.create({
   },
   eyebrow: { fontSize: 10, fontWeight: "700", letterSpacing: 1.6 },
   count: { fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  progressTrack: { height: 6, borderRadius: 3, overflow: "hidden" },
-  progressFill: { height: 6, borderRadius: 3 },
   canvas: {
     height: 300,
     borderRadius: 18,
@@ -339,6 +536,36 @@ const s = StyleSheet.create({
     flexWrap: "wrap",
     gap: 10,
   },
-  swatchRow: { flexDirection: "row", gap: 9, alignItems: "center" },
-  swatch: { width: 30, height: 30, borderRadius: 15 },
+  swatchRow: { flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" },
+  swatch: { width: 28, height: 28, borderRadius: 14 },
+  wheelToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  wheelCard: {
+    borderWidth: 1,
+    borderRadius: 20,
+    padding: 14,
+  },
+  wheelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
+    flexWrap: "wrap",
+  },
+  shadeRow: {
+    flexDirection: "row",
+    gap: 8,
+    alignItems: "center",
+  },
+  shadeDot: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+  },
 });

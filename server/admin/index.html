@@ -28,7 +28,7 @@
         </form>
         <p class="tiny muted">
           First-time login uses <code>ADMIN_USER</code> / <code>ADMIN_PASS</code>. You will immediately create
-          your personal admin account with email &amp; mobile verification, permanently retiring the default account.
+          your personal admin account with email verification, permanently retiring the default account.
         </p>
       </div>
     </div>
@@ -53,13 +53,36 @@
           <input id="setup-username" type="text" required placeholder="e.g., dhruv_admin" />
           <label for="setup-email">Admin Email (for verification)</label>
           <input id="setup-email" type="email" required placeholder="you@domain.com" />
-          <label for="setup-phone">Admin Mobile Number (with country code)</label>
-          <input id="setup-phone" type="text" required placeholder="+919876543210" />
           <label for="setup-pass">Strong Password (8+ chars, upper, lower, number, symbol)</label>
           <input id="setup-pass" type="password" required placeholder="••••••••••••" />
           <button id="setup-btn" type="submit" class="btn dark full">Create Admin &amp; Retire Default</button>
         </form>
         <button id="setup-logout" class="btn glass full">Sign out</button>
+      </div>
+    </div>
+
+    <!-- Mandatory Password Change View for Newly Added Admins -->
+    <div id="change-pass-view" class="login-wrap hidden">
+      <div class="login-card">
+        <div class="brand-row">
+          <img src="/admin/logo.png" alt="Moxie" class="brand-logo" />
+          <div>
+            <h1>Set Your Password</h1>
+            <p class="muted">Replace the default password</p>
+          </div>
+        </div>
+        <div class="banner warn">
+          For security, choose your own strong personal password before opening the admin dashboard.
+        </div>
+        <div id="cp-error" class="banner err hidden"></div>
+        <form id="change-pass-form" autocomplete="off">
+          <label for="cp-new">New Strong Password</label>
+          <input id="cp-new" type="password" required placeholder="8+ chars, upper, lower, number, symbol" />
+          <label for="cp-confirm">Confirm New Password</label>
+          <input id="cp-confirm" type="password" required placeholder="Re-enter new password" />
+          <button id="cp-btn" type="submit" class="btn dark full">Save Password &amp; Continue</button>
+        </form>
+        <button id="cp-logout" class="btn glass full">Sign out</button>
       </div>
     </div>
 
@@ -179,7 +202,6 @@
             <option value="rejected">rejected</option>
           </select>
           <label class="check-row"><input type="checkbox" id="edit-email-ver" /><span>Email verified</span></label>
-          <label class="check-row"><input type="checkbox" id="edit-phone-ver" /><span>Phone verified</span></label>
           <div class="modal-actions">
             <button type="button" class="btn ghost-dark" id="edit-cancel">Cancel</button>
             <button type="submit" class="btn dark">Continue to Confirmation</button>

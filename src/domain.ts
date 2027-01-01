@@ -99,9 +99,9 @@ export const activities: Activity[] = [
     color: "#EFE0C3",
     moods: ["restless", "happy", "tense"],
     steps: [
-      "Pick one of the four mineral ink colors below.",
+      "Pick a preset ink color or tap Color wheel for any shade.",
       "Draw freely on the canvas — shapes, swirls, or a tiny scene.",
-      "Finish unlocks once you draw at least 8 strokes.",
+      "There are no stroke limits; finish whenever you feel ready.",
     ],
   },
   {
@@ -159,9 +159,9 @@ export const activities: Activity[] = [
     color: "#E4E2C1",
     moods: ["tense", "calm", "restless"],
     steps: [
-      "Look around and find five interesting colors or shapes.",
-      "Notice a sound and the texture of something nearby.",
-      "Pick one detail you would usually walk past.",
+      "Look around and write down 3 things you can see.",
+      "Pause and notice 2 sounds you can hear right now.",
+      "Finish by noting 1 texture or sensation you can touch.",
     ],
   },
   {
@@ -175,7 +175,7 @@ export const activities: Activity[] = [
     moods: ["low", "calm", "tense"],
     steps: [
       "Use the micro-journal below or a notebook beside you.",
-      "Start with “Right now, I notice…” and keep writing.",
+      "Write as little or as much as you like — no word limits.",
       "Keep it, edit it, or clear it. Your note stays on this device.",
     ],
   },

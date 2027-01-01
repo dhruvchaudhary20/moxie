@@ -56,17 +56,27 @@
   function showLogin() {
     $("app-view").classList.add("hidden");
     $("setup-view").classList.add("hidden");
+    $("change-pass-view").classList.add("hidden");
     $("login-view").classList.remove("hidden");
   }
   function showSetup() {
     $("login-view").classList.add("hidden");
     $("app-view").classList.add("hidden");
+    $("change-pass-view").classList.add("hidden");
     $("setup-view").classList.remove("hidden");
+  }
+  function showChangePassword(admin) {
+    activeAdmin = admin;
+    $("login-view").classList.add("hidden");
+    $("setup-view").classList.add("hidden");
+    $("app-view").classList.add("hidden");
+    $("change-pass-view").classList.remove("hidden");
   }
   function showApp(admin) {
     activeAdmin = admin;
     $("login-view").classList.add("hidden");
     $("setup-view").classList.add("hidden");
+    $("change-pass-view").classList.add("hidden");
     $("app-view").classList.remove("hidden");
     const initials = (admin?.username || "AD").slice(0, 2).toUpperCase();
     if ($("admin-avatar")) {
@@ -182,7 +192,6 @@
       role: $("edit-role").value,
       verificationStatus: $("edit-vstatus").value,
       emailVerified: $("edit-email-ver").checked,
-      phoneVerified: $("edit-phone-ver").checked,
     };
     $("edit-user-modal").classList.add("hidden");
     openHeavyConfirm({
@@ -457,7 +466,6 @@
               </div>
               <div class="spot-row"><span class="muted">Storage Engine</span><strong>${esc(String(data.storage).toUpperCase())}</strong></div>
               <div class="spot-row"><span class="muted">Email Verified</span><strong>${activeAdmin?.emailVerified ? "Yes" : "Pending"}</strong></div>
-              <div class="spot-row"><span class="muted">Phone Verified</span><strong>${activeAdmin?.phoneVerified ? "Yes" : "Pending"}</strong></div>
               <div class="spot-row" style="border-bottom:0"><span class="muted">Audit Entries</span><strong>${esc(data.recentLogs.length)}</strong></div>
             </div>
 
@@ -564,7 +572,7 @@
                     <div class="mod-title">${esc(a.fullName)}</div>
                     <div class="tiny" style="color:#303d59;font-weight:700">${esc(a.specialty)}</div>
                     <div class="tiny muted">ID: ${esc(a.licenseNumber)}</div>
-                    <div class="tiny muted">${esc(a.email || a.phone || "No contact")}</div>
+                    <div class="tiny muted">${esc(a.email || "No email")}</div>
                     ${a.adminNote ? `<div class="tiny" style="color:#7b273c">${esc(a.adminNote)}</div>` : ""}
                   </div>
                   <div class="mod-actions">
@@ -652,10 +660,11 @@
           api("/api/admin/admins"),
         ]);
         activeAdmin = meRes.admin;
+        const canAdd = Boolean(listRes.canAddAdmins);
         content.innerHTML = `
           <div class="ice-card">
             <h3>Your Admin Verification (${esc(activeAdmin.username)})</h3>
-            <p class="tiny muted">Verify your admin email (Brevo / Resend) and mobile number (Brevo SMS / Twilio).</p>
+            <p class="tiny muted">Verify your admin email address with a 6-digit OTP via Brevo.</p>
             <div class="table-wrap">
               <table>
                 <tbody>
@@ -663,37 +672,32 @@
                     <td><strong>Email:</strong> ${esc(activeAdmin.email || "—")}</td>
                     <td>${activeAdmin.emailVerified ? '<span class="chip verified">Verified</span>' : '<button class="btn ghost-dark" id="adm-ver-email">Send Email OTP</button>'}</td>
                   </tr>
-                  <tr>
-                    <td><strong>Mobile:</strong> ${esc(activeAdmin.phone || "—")}</td>
-                    <td>${activeAdmin.phoneVerified ? '<span class="chip verified">Verified</span>' : '<button class="btn ghost-dark" id="adm-ver-sms">Send SMS OTP</button>'}</td>
-                  </tr>
                 </tbody>
               </table>
             </div>
             <div id="adm-otp-box" class="hidden" style="margin-top:12px">
               <form id="adm-otp-form" style="max-width:340px">
-                <input type="hidden" id="adm-otp-channel" />
-                <label>Enter 6-digit verification code</label>
+                <label>Enter 6-digit email verification code</label>
                 <input id="adm-otp-code" type="text" maxlength="6" required />
                 <button type="submit" class="btn dark">Verify</button>
               </form>
             </div>
           </div>
 
-          <div class="split-2">
+          <div class="${canAdd ? "split-2" : ""}">
             <div class="ice-card" style="margin-bottom:0">
               <h3>All Admin Accounts (${listRes.admins.length})</h3>
               <div class="table-wrap">
                 <table>
-                  <thead><tr><th>Username</th><th>Email</th><th>Mobile</th><th>Action</th></tr></thead>
+                  <thead><tr><th>Username</th><th>Email</th><th>Status</th><th>Action</th></tr></thead>
                   <tbody>
                     ${listRes.admins
                       .map(
                         (a) => `<tr>
                       <td><strong>${esc(a.username)}</strong> ${a.id === activeAdmin.id ? '<span class="chip dark-pill">You</span>' : ""}</td>
                       <td class="tiny">${esc(a.email || "—")} ${a.emailVerified ? "✅" : ""}</td>
-                      <td class="tiny">${esc(a.phone || "—")} ${a.phoneVerified ? "✅" : ""}</td>
-                      <td>${listRes.admins.length > 1 ? `<button class="btn danger" data-del-admin="${esc(a.id)}" data-uname="${esc(a.username)}">Remove</button>` : '<span class="tiny muted">Primary</span>'}</td>
+                      <td class="tiny">${a.mustChangePassword ? '<span class="chip pending">Temp password</span>' : '<span class="chip verified">Active</span>'}</td>
+                      <td>${canAdd && listRes.admins.length > 1 && a.id !== activeAdmin.id ? `<button class="btn danger" data-del-admin="${esc(a.id)}" data-uname="${esc(a.username)}">Remove</button>` : '<span class="tiny muted">—</span>'}</td>
                     </tr>`,
                       )
                       .join("")}
@@ -702,77 +706,77 @@
               </div>
             </div>
 
-            <div class="ice-card" style="margin-bottom:0">
-              <h3>Add Another Admin Account</h3>
-              <form id="new-admin-form">
-                <label>Username</label>
-                <input name="username" type="text" required placeholder="e.g., support_lead" />
-                <label>Email</label>
-                <input name="email" type="email" required placeholder="lead@domain.com" />
-                <label>Mobile (E.164 with country code)</label>
-                <input name="phone" type="text" required placeholder="+919876543210" />
-                <label>Strong Password</label>
-                <input name="password" type="password" required />
-                <button type="submit" class="btn dark">Continue to Confirmation</button>
-              </form>
-            </div>
+            ${
+              canAdd
+                ? `<div class="ice-card" style="margin-bottom:0">
+                    <h3>Add Another Admin Account</h3>
+                    <p class="tiny muted" style="margin:4px 0 10px">Enter the new admin's username and email. They sign in initially with the default admin password and must set their own password on first login.</p>
+                    <form id="new-admin-form">
+                      <label>Username</label>
+                      <input name="username" type="text" required placeholder="e.g., support_lead" />
+                      <label>Email</label>
+                      <input name="email" type="email" required placeholder="lead@domain.com" />
+                      <button type="submit" class="btn dark">Continue to Confirmation</button>
+                    </form>
+                  </div>`
+                : ""
+            }
           </div>`;
 
-        const triggerAdminOtp = async (channel) => {
-          try {
-            const res = await api("/api/admin/me/verify/send", {
-              method: "POST",
-              body: { channel },
-            });
-            $("adm-otp-channel").value = channel;
-            $("adm-otp-box").classList.remove("hidden");
-            toast(
-              res.delivered
-                ? `Verification code sent via ${channel}.`
-                : res.devCode
-                  ? `Dev code (${channel}): ${res.devCode}`
-                  : `Sender status: ${res.reason || "missing provider credits/env"}.`,
-            );
-          } catch (err) {
-            toast(err.message, true);
-          }
-        };
-        if ($("adm-ver-email")) $("adm-ver-email").addEventListener("click", () => void triggerAdminOtp("email"));
-        if ($("adm-ver-sms")) $("adm-ver-sms").addEventListener("click", () => void triggerAdminOtp("sms"));
+        if ($("adm-ver-email")) {
+          $("adm-ver-email").addEventListener("click", async () => {
+            try {
+              const res = await api("/api/admin/me/verify/send", {
+                method: "POST",
+                body: { channel: "email" },
+              });
+              $("adm-otp-box").classList.remove("hidden");
+              toast(
+                res.delivered
+                  ? "Verification code sent to your email."
+                  : res.devCode
+                    ? `Dev code (email): ${res.devCode}`
+                    : `Sender status: ${res.reason || "missing email provider env"}.`,
+              );
+            } catch (err) {
+              toast(err.message, true);
+            }
+          });
+        }
         $("adm-otp-form").addEventListener("submit", async (e) => {
           e.preventDefault();
           try {
             await api("/api/admin/me/verify/confirm", {
               method: "POST",
-              body: { channel: $("adm-otp-channel").value, code: $("adm-otp-code").value.trim() },
+              body: { channel: "email", code: $("adm-otp-code").value.trim() },
             });
-            toast("Admin contact verified!");
+            toast("Admin email verified!");
             await renderTab("admins");
           } catch (err) {
             toast(err.message, true);
           }
         });
-        $("new-admin-form").addEventListener("submit", (e) => {
-          e.preventDefault();
-          const fd = new FormData(e.target);
-          const payload = {
-            username: fd.get("username"),
-            email: fd.get("email"),
-            phone: fd.get("phone"),
-            password: fd.get("password"),
-          };
-          openHeavyConfirm({
-            title: `Create Admin: ${payload.username}`,
-            warning: `Grant full admin privileges to "${payload.username}" (${payload.email}).`,
-            execute: async (creds) => {
-              await api("/api/admin/admins", {
-                method: "POST",
-                body: { ...payload, ...creds },
-              });
-              toast(`Admin "${payload.username}" created.`);
-            },
+        if ($("new-admin-form")) {
+          $("new-admin-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const payload = {
+              username: fd.get("username"),
+              email: fd.get("email"),
+            };
+            openHeavyConfirm({
+              title: `Create Admin: ${payload.username}`,
+              warning: `Grant admin access to "${payload.username}" (${payload.email}). Their initial password will be the default admin password and they will change it on first login.`,
+              execute: async (creds) => {
+                await api("/api/admin/admins", {
+                  method: "POST",
+                  body: { ...payload, ...creds },
+                });
+                toast(`Admin "${payload.username}" created.`);
+              },
+            });
           });
-        });
+        }
         content.querySelectorAll("[data-del-admin]").forEach((btn) =>
           btn.addEventListener("click", () => {
             openHeavyConfirm({
@@ -905,7 +909,7 @@
               </div>
               <span class="tiny muted">${esc(fmtDate(t.created))}</span>
             </div>
-            <p class="tiny muted">${esc(t.userName)} · ${esc(t.userEmail || t.userPhone || "")}</p>
+            <p class="tiny muted">${esc(t.userName)} · ${esc(t.userEmail || "")}</p>
             <p>${esc(t.body)}</p>
             ${t.adminReply ? `<div class="banner">Previous reply: ${esc(t.adminReply)}</div>` : ""}
             <form data-ticket-form="${esc(t.id)}">
@@ -954,25 +958,24 @@
     content.innerHTML = `
       <div class="ice-card">
         <div class="search-bar">
-          <input id="user-search" type="text" placeholder="Search name, email, or phone…" value="${esc(query)}" />
+          <input id="user-search" type="text" placeholder="Search name or email…" value="${esc(query)}" />
           <button id="user-search-btn" class="btn dark-sm">Search</button>
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>User</th><th>Contact</th><th>Role / Guide</th><th>Profile</th><th>Actions</th></tr></thead>
+            <thead><tr><th>User</th><th>Email</th><th>Role / Guide</th><th>Profile</th><th>Actions</th></tr></thead>
             <tbody>
               ${data.users
                 .map(
                   (u) => `<tr>
                 <td><strong>${esc(u.name)}</strong><br><span class="tiny muted">${esc(u.id.slice(0, 8))}</span></td>
                 <td class="tiny">
-                  ${u.email ? `${esc(u.email)} ${u.emailVerified ? "✅" : ""}` : "—"}<br>
-                  ${u.phone ? `${esc(u.phone)} ${u.phoneVerified ? "✅" : ""}` : "—"}
+                  ${u.email ? `${esc(u.email)} ${u.emailVerified ? "✅" : ""}` : "—"}
                 </td>
                 <td><span class="chip">${esc(u.role)}</span>${u.verificationStatus !== "none" ? ` <span class="chip ${esc(u.verificationStatus)}">${esc(u.verificationStatus)}</span>` : ""}</td>
                 <td class="tiny muted">${esc(u.dob || "—")}<br>${esc(u.gender || "—")}</td>
                 <td class="btn-group">
-                  <button class="btn ghost-dark" data-edit='${esc(JSON.stringify({ id: u.id, name: u.name, role: u.role, verificationStatus: u.verificationStatus, emailVerified: u.emailVerified, phoneVerified: u.phoneVerified }))}'>Edit</button>
+                  <button class="btn ghost-dark" data-edit='${esc(JSON.stringify({ id: u.id, name: u.name, role: u.role, verificationStatus: u.verificationStatus, emailVerified: u.emailVerified }))}'>Edit</button>
                   <button class="btn danger" data-del="${esc(u.id)}" data-name="${esc(u.name)}">Delete</button>
                 </td>
               </tr>`,
@@ -996,7 +999,6 @@
         $("edit-role").value = u.role;
         $("edit-vstatus").value = u.verificationStatus || "none";
         $("edit-email-ver").checked = Boolean(u.emailVerified);
-        $("edit-phone-ver").checked = Boolean(u.phoneVerified);
         $("edit-user-modal").classList.remove("hidden");
       }),
     );
@@ -1076,6 +1078,35 @@
   };
   $("logout-btn").addEventListener("click", () => void doLogout());
   $("setup-logout").addEventListener("click", () => void doLogout());
+  $("cp-logout").addEventListener("click", () => void doLogout());
+
+  $("change-pass-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const np = $("cp-new").value;
+    const cf = $("cp-confirm").value;
+    $("cp-error").classList.add("hidden");
+    if (np !== cf) {
+      $("cp-error").textContent = "Passwords do not match.";
+      $("cp-error").classList.remove("hidden");
+      return;
+    }
+    $("cp-btn").disabled = true;
+    try {
+      const res = await api("/api/admin/change-password", {
+        method: "POST",
+        body: { newPassword: np },
+      });
+      $("cp-new").value = "";
+      $("cp-confirm").value = "";
+      toast("Personal password saved!");
+      showApp(res.admin);
+    } catch (err) {
+      $("cp-error").textContent = err.message;
+      $("cp-error").classList.remove("hidden");
+    } finally {
+      $("cp-btn").disabled = false;
+    }
+  });
 
   $("login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1094,6 +1125,7 @@
       sessionStorage.setItem(STORE_KEY, token);
       $("admin-pass").value = "";
       if (data.admin?.mustCreateAdmin) showSetup();
+      else if (data.admin?.mustChangePassword) showChangePassword(data.admin);
       else showApp(data.admin);
     } catch (err) {
       $("login-status-banner").textContent = err.message;
@@ -1114,7 +1146,6 @@
         body: {
           username: $("setup-username").value.trim(),
           email: $("setup-email").value.trim(),
-          phone: $("setup-phone").value.trim(),
           password: $("setup-pass").value,
         },
       });
@@ -1139,6 +1170,7 @@
         try {
           const me = await api("/api/admin/me");
           if (me.admin?.mustCreateAdmin) showSetup();
+          else if (me.admin?.mustChangePassword) showChangePassword(me.admin);
           else showApp(me.admin);
         } catch {
           token = "";

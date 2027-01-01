@@ -180,12 +180,23 @@ export function MusicSuggestions({
                   accessibilityRole="link"
                   accessibilityLabel={`Open ${item.title} in Spotify`}
                   onPress={() => void open(spotifySearch(item.query))}
-                  style={[
+                  style={({ pressed }) => [
                     s.openPill,
-                    { backgroundColor: palette.sageMist, borderColor: palette.border },
+                    {
+                      backgroundColor: palette.accent,
+                      borderColor: palette.accent,
+                      opacity: pressed ? 0.84 : 1,
+                    },
                   ]}
                 >
-                  <Text style={[s.spotify, { color: palette.success }]}>↗</Text>
+                  <Text style={[s.spotifyBtnText, { color: isDark ? "#14110E" : "#FFFBF0" }]}>
+                    Spotify
+                  </Text>
+                  <Icon
+                    name="arrow-up-right"
+                    size={18}
+                    color={isDark ? "#14110E" : "#FFFBF0"}
+                  />
                 </Pressable>
               </Pressable>
             </View>
@@ -224,7 +235,14 @@ export function MusicSuggestions({
                   {track.artist}
                 </Text>
               </View>
-              <Text style={[s.spotify, { color: palette.success }]}>↗</Text>
+              <View
+                style={[
+                  s.trackArrowPill,
+                  { backgroundColor: palette.sageMist, borderColor: palette.accent },
+                ]}
+              >
+                <Icon name="arrow-up-right" size={19} color={palette.accent} />
+              </View>
             </Pressable>
           ))}
         </View>
@@ -372,15 +390,25 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   openPill: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  trackArrowPill: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
+  spotifyBtnText: { fontSize: 13, fontWeight: "800" },
   title: { fontSize: 14, fontWeight: "700" },
   note: { fontSize: 12, lineHeight: 17 },
-  spotify: { fontSize: 13, fontWeight: "700" },
+  spotify: { fontSize: 18, fontWeight: "800" },
   error: { lineHeight: 20 },
 });

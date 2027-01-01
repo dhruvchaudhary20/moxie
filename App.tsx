@@ -535,8 +535,8 @@ function formatLogLine(log: ActivityLog): { title: string; detail: string; icon:
       };
     case "notice":
       return {
-        title: "3-detail grounding log",
-        detail: `See: ${log.see} · Hear: ${log.hear} · Feel: ${log.feel}`,
+        title: "3-2-1 grounding log",
+        detail: `See: ${log.see} · Hear: ${log.hear} · Touch: ${log.feel}`,
         icon: "eye",
       };
     case "write":

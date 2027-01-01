@@ -254,17 +254,19 @@ export function MoodMusicPlayer({
                 accessibilityRole="link"
                 accessibilityLabel={`Open ${playlist.title} in Spotify`}
                 onPress={() => void openSpotify()}
-                style={[
+                style={({ pressed }) => [
                   s.spotifyPill,
                   {
-                    backgroundColor: palette.sageMist,
-                    borderColor: palette.border,
+                    backgroundColor: accentColor,
+                    borderColor: accentColor,
+                    opacity: pressed ? 0.85 : 1,
                   },
                 ]}
               >
-                <Text style={{ fontSize: 11, fontWeight: "700", color: palette.success }}>
-                  Spotify ↗
+                <Text style={{ fontSize: 13, fontWeight: "800", color: "#FFFBF0" }}>
+                  Open Spotify
                 </Text>
+                <Icon name="arrow-up-right" size={18} color="#FFFBF0" />
               </Pressable>
             </View>
 
@@ -449,10 +451,13 @@ const s = StyleSheet.create({
   },
   nowTitle: { fontFamily: serif, fontSize: 17, fontWeight: "700" },
   spotifyPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
     borderWidth: 1,
     borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
   },
   trackBar: { height: 5, borderRadius: 3, overflow: "hidden" },
   trackFill: { height: 5, borderRadius: 3 },

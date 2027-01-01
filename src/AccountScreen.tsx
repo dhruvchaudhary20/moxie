@@ -13,7 +13,6 @@ import {
   specialistSuggestions,
   type UserRole,
 } from "../shared/community.mjs";
-import { countries } from "../shared/countries.mjs";
 import {
   genderOptions,
   passwordValidationError,
@@ -21,7 +20,6 @@ import {
 import { api, apiBase, ApiError, type UserProfile } from "./services/api";
 import { getOrCreateKeyPair } from "./services/e2ee";
 import { clearSession, getSession, saveSession } from "./services/session";
-import { CountryPickerButton, type CountryOption } from "./components/CountryPicker";
 import { PasswordField } from "./components/PasswordField";
 import { OtpCodeInput } from "./components/OtpCodeInput";
 import { DobPicker } from "./components/DobPicker";
@@ -45,9 +43,6 @@ import {
 } from "./ui";
 
 type AuthMode = "login" | "register" | "forgot";
-type ContactMode = "email" | "phone";
-
-const DEFAULT_COUNTRY = countries[0]; // India (+91)
 
 function LoadingButton({
   title,
@@ -130,10 +125,7 @@ export function AccountScreen({
 
   // Auth form state
   const [authMode, setAuthMode] = useState<AuthMode>("login");
-  const [contactMode, setContactMode] = useState<ContactMode>("email");
-  const [country, setCountry] = useState<CountryOption>(DEFAULT_COUNTRY);
   const [email, setEmail] = useState("");
-  const [phoneDigits, setPhoneDigits] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [name, setName] = useState("");
@@ -155,8 +147,6 @@ export function AccountScreen({
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState("");
   const [editEmail, setEditEmail] = useState("");
-  const [editCountry, setEditCountry] = useState<CountryOption>(DEFAULT_COUNTRY);
-  const [editPhone, setEditPhone] = useState("");
   const [editDob, setEditDob] = useState("");
   const [editGender, setEditGender] = useState("prefer_not_to_say");
   const [editSpecialty, setEditSpecialty] = useState("");
@@ -164,7 +154,7 @@ export function AccountScreen({
   const [editAvatar, setEditAvatar] = useState<string | null>(null);
 
   // Verification OTP state
-  const [verifyChannel, setVerifyChannel] = useState<"email" | "sms" | null>(null);
+  const [verifyOpen, setVerifyOpen] = useState(false);
   const [verifyCode, setVerifyCode] = useState("");
   const [otpStatus, setOtpStatus] = useState<"idle" | "error" | "success">("idle");
 
@@ -223,21 +213,6 @@ export function AccountScreen({
     }
   }
 
-  const fullPhone = phoneDigits.trim()
-    ? `${country.dial}${phoneDigits.replace(/\D/g, "")}`
-    : "";
-
-  const splitPhoneForEdit = (e164: string | null) => {
-    if (!e164) return { c: DEFAULT_COUNTRY, digits: "" };
-    const matched = [...countries]
-      .sort((a, b) => b.dial.length - a.dial.length)
-      .find((c) => e164.startsWith(c.dial));
-    if (matched) {
-      return { c: matched, digits: e164.slice(matched.dial.length) };
-    }
-    return { c: DEFAULT_COUNTRY, digits: e164.replace(/\D/g, "") };
-  };
-
   const roleLabel =
     roles.find((r) => r.id === user?.role)?.label ?? user?.role ?? "";
 
@@ -258,7 +233,7 @@ export function AccountScreen({
     confirmPassword.length > 0 && confirmPassword !== password;
 
   const canSubmitAuth =
-    !(contactMode === "email" ? !email.trim() : !fullPhone) &&
+    Boolean(email.trim()) &&
     Boolean(password) &&
     (authMode !== "register" ||
       (Boolean(name.trim()) &&
@@ -275,16 +250,14 @@ export function AccountScreen({
     void runAction(
       authMode === "login" ? "Signing in…" : "Creating account…",
       async () => {
-        const idVal = contactMode === "email" ? email.trim() : fullPhone;
+        const idVal = email.trim();
         const endpoint =
           authMode === "login" ? "/api/auth/login" : "/api/auth/register";
         const payload =
           authMode === "login"
             ? { identifier: idVal, password }
             : {
-                ...(contactMode === "email"
-                  ? { email: email.trim() }
-                  : { phone: fullPhone }),
+                email: idVal,
                 password,
                 name: name.trim(),
                 fullName: name.trim(),
@@ -334,21 +307,21 @@ export function AccountScreen({
   };
 
   const submitVerifyOtp = () => {
-    if (busy || !verifyChannel || verifyCode.trim().length < 6 || !token) return;
+    if (busy || !verifyOpen || verifyCode.trim().length < 6 || !token) return;
     void runAction("Verifying…", async () => {
       try {
         const updated = await api<UserProfile>("/api/me/verify/confirm", {
           method: "POST",
           token,
-          body: { channel: verifyChannel, code: verifyCode.trim() },
+          body: { channel: "email", code: verifyCode.trim() },
         });
         setOtpStatus("success");
         setTimeout(() => {
           onAuthChange(updated);
-          setVerifyChannel(null);
+          setVerifyOpen(false);
           setVerifyCode("");
           setOtpStatus("idle");
-          setNotice("Verified!");
+          setNotice("Email verified!");
         }, 650);
       } catch (err) {
         setOtpStatus("error");
@@ -358,7 +331,7 @@ export function AccountScreen({
   };
 
   const submitForgotSend = () => {
-    const idVal = contactMode === "email" ? email.trim() : fullPhone;
+    const idVal = email.trim();
     if (busy || !idVal) return;
     void runAction("Sending code…", async () => {
       const res = await api<{ delivered: boolean; devCode?: string }>(
@@ -368,16 +341,16 @@ export function AccountScreen({
       setResetSent(true);
       setNotice(
         res.delivered
-          ? "Reset code sent."
+          ? "Reset code sent to your email."
           : res.devCode
             ? `Code ready (dev mode): ${res.devCode}`
-            : "If that account exists, a reset code was generated (email/SMS sender not configured on server yet).",
+            : "If that account exists, a reset code was sent to its email.",
       );
     });
   };
 
   const submitResetPassword = () => {
-    const idVal = contactMode === "email" ? email.trim() : fullPhone;
+    const idVal = email.trim();
     if (
       busy ||
       !idVal ||
@@ -438,7 +411,7 @@ export function AccountScreen({
         </Pressable>
       </View>
       <Text style={{ fontSize: 11, color: palette.muted, textAlign: "center" }}>
-        Moxie v1.4.0 · Grounded everyday wellness
+        Moxie v1.5.0 · Grounded everyday wellness
       </Text>
     </View>
   );
@@ -544,7 +517,7 @@ export function AccountScreen({
                           token,
                           body: { channel: "email" },
                         });
-                        setVerifyChannel("email");
+                        setVerifyOpen(true);
                         setVerifyCode("");
                         setNotice(
                           res.delivered
@@ -564,55 +537,10 @@ export function AccountScreen({
               )}
             </View>
 
-            <View style={[s.contactRow, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-              <Icon name="phone" size={15} color={palette.muted} />
-              <Text style={{ flex: 1, fontSize: 13, color: palette.ink }}>
-                {user.phone || "No mobile linked"}
-              </Text>
-              {user.phone && (
-                user.phoneVerified ? (
-                  <Text style={{ fontSize: 11, fontWeight: "700", color: palette.success }}>
-                    Verified
-                  </Text>
-                ) : (
-                  <Pressable
-                    onPress={() =>
-                      void runAction("Sending…", async () => {
-                        const res = await api<{ delivered: boolean; reason?: string; devCode?: string }>("/api/me/verify/send", {
-                          method: "POST",
-                          token,
-                          body: { channel: "sms" },
-                        });
-                        setVerifyChannel("sms");
-                        setVerifyCode("");
-                        if (res.delivered) {
-                          setNotice("Verification code sent via SMS.");
-                        } else if (res.devCode) {
-                          setNotice(`SMS provider not configured (dev code: ${res.devCode}).`);
-                        } else if (res.reason === "brevo_sms_no_credits") {
-                          setNotice("Brevo SMS has 0 SMS credits. Add SMS credits in Brevo (or configure Twilio / Firebase Phone Auth) to deliver real SMS OTPs.");
-                        } else if (res.reason === "brevo_sms_not_enabled") {
-                          setNotice("Brevo SMS API is not enabled on this API key/account yet. Enable Transactional SMS in Brevo (or configure Twilio).");
-                        } else if (res.reason && res.reason !== "sms_not_configured") {
-                          setNotice(`SMS delivery could not complete (${res.reason}). Check sender approval, credits, or DLT compliance.`);
-                        } else {
-                          setNotice("SMS sender is not configured on the server yet.");
-                        }
-                      })
-                    }
-                  >
-                    <Text style={{ fontSize: 12, fontWeight: "700", color: palette.terracotta }}>
-                      Verify
-                    </Text>
-                  </Pressable>
-                )
-              )}
-            </View>
-
-            {verifyChannel && (
+            {verifyOpen && (
               <View style={[s.subBox, { backgroundColor: palette.surface, borderColor: palette.border }]}>
                 <Text style={[s.label, { color: palette.ink }]}>
-                  Enter 6-digit {verifyChannel === "email" ? "email" : "SMS"} code
+                  Enter 6-digit email code
                 </Text>
                 <OtpCodeInput
                   value={verifyCode}
@@ -679,20 +607,6 @@ export function AccountScreen({
                 style={[s.inputInner, { color: palette.ink }]}
               />
             </View>
-            <Text style={[s.label, { color: palette.ink }]}>Mobile number</Text>
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <CountryPickerButton selected={editCountry} onSelect={setEditCountry} />
-              <View style={[inputWrapStyle, { flex: 1 }]}>
-                <TextInput
-                  value={editPhone}
-                  onChangeText={setEditPhone}
-                  keyboardType="phone-pad"
-                  placeholder="9876543210"
-                  placeholderTextColor={palette.muted}
-                  style={[s.inputInner, { color: palette.ink }]}
-                />
-              </View>
-            </View>
             <DobPicker value={editDob} onChange={setEditDob} />
             <Text style={[s.label, { color: palette.ink }]}>Gender</Text>
             <View style={s.chipWrap}>
@@ -749,16 +663,12 @@ export function AccountScreen({
                   disabled={!editName.trim()}
                   onPress={() =>
                     void runAction("Saving…", async () => {
-                      const nextPhone = editPhone.trim()
-                        ? `${editCountry.dial}${editPhone.replace(/\D/g, "")}`
-                        : "";
                       const updated = await api<UserProfile>("/api/me", {
                         method: "PATCH",
                         token,
                         body: {
                           name: editName.trim(),
                           email: editEmail.trim(),
-                          phone: nextPhone,
                           dob: editDob.trim(),
                           gender: editGender,
                           avatarUrl: editAvatar ?? "",
@@ -789,11 +699,8 @@ export function AccountScreen({
                   icon="edit-2"
                   title="Edit profile"
                   onPress={() => {
-                    const split = splitPhoneForEdit(user.phone);
                     setEditName(user.name);
                     setEditEmail(user.email || "");
-                    setEditCountry(split.c);
-                    setEditPhone(split.digits);
                     setEditDob(user.dob || "");
                     setEditGender(user.gender || "prefer_not_to_say");
                     setEditSpecialty(user.specialty || "");
@@ -1033,33 +940,6 @@ export function AccountScreen({
         </View>
       )}
 
-      {/* Email vs Phone switcher */}
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        {(["email", "phone"] as const).map((m) => {
-          const active = contactMode === m;
-          return (
-            <Pressable
-              key={m}
-              onPress={() => setContactMode(m)}
-              style={[
-                s.rolePill,
-                {
-                  flex: 1,
-                  justifyContent: "center",
-                  backgroundColor: active ? palette.sageMist : palette.surface,
-                  borderColor: active ? palette.accent : palette.border,
-                },
-              ]}
-            >
-              <Icon name={m === "email" ? "mail" : "phone"} size={14} color={palette.ink} />
-              <Text style={{ fontSize: 12, fontWeight: "700", color: palette.ink }}>
-                {m === "email" ? "Email" : "Mobile number"}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
       {authMode === "register" && (
         <>
           <Text style={[s.label, { color: palette.ink }]}>What describes you best?</Text>
@@ -1179,50 +1059,26 @@ export function AccountScreen({
         </>
       )}
 
-      {contactMode === "email" ? (
-        <View style={inputWrapStyle}>
-          <TextInput
-            accessibilityLabel="Email"
-            placeholder="Email address"
-            placeholderTextColor={palette.muted}
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="off"
-            importantForAutofill="no"
-            keyboardType="email-address"
-            returnKeyType={authMode === "forgot" ? "go" : "done"}
-            onSubmitEditing={() => {
-              if (authMode === "forgot" && !resetSent) submitForgotSend();
-              else if (authMode !== "forgot") submitAuth();
-            }}
-            style={[s.inputInner, { color: palette.ink }]}
-          />
-        </View>
-      ) : (
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          <CountryPickerButton selected={country} onSelect={setCountry} />
-          <View style={[inputWrapStyle, { flex: 1 }]}>
-            <TextInput
-              accessibilityLabel="Mobile number"
-              placeholder="Mobile number"
-              placeholderTextColor={palette.muted}
-              value={phoneDigits}
-              onChangeText={setPhoneDigits}
-              keyboardType="phone-pad"
-              autoComplete="off"
-              importantForAutofill="no"
-              returnKeyType={authMode === "forgot" ? "go" : "done"}
-              onSubmitEditing={() => {
-                if (authMode === "forgot" && !resetSent) submitForgotSend();
-                else if (authMode !== "forgot") submitAuth();
-              }}
-              style={[s.inputInner, { color: palette.ink }]}
-            />
-          </View>
-        </View>
-      )}
+      <View style={inputWrapStyle}>
+        <TextInput
+          accessibilityLabel="Email"
+          placeholder="Email address"
+          placeholderTextColor={palette.muted}
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="off"
+          importantForAutofill="no"
+          keyboardType="email-address"
+          returnKeyType={authMode === "forgot" ? "go" : "done"}
+          onSubmitEditing={() => {
+            if (authMode === "forgot" && !resetSent) submitForgotSend();
+            else if (authMode !== "forgot") submitAuth();
+          }}
+          style={[s.inputInner, { color: palette.ink }]}
+        />
+      </View>
 
       {authMode === "register" && (
         <View style={{ gap: 10 }}>
@@ -1325,7 +1181,7 @@ export function AccountScreen({
               title="Send reset code"
               loadingTitle="Sending code…"
               loading={busy}
-              disabled={contactMode === "email" ? !email.trim() : !fullPhone}
+              disabled={!email.trim()}
               onPress={submitForgotSend}
             />
           ) : (

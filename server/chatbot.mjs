@@ -73,9 +73,9 @@ const MOXIE_FEATURE_GUIDE = [
   },
   {
     id: "app_activities",
-    patterns: [/\b(what activities|which activity|all 8|list activities|walk|doodle|stretch|journal|grounding|hello activity)\b/i],
+    patterns: [/\b(what activities|which activity|all 8|list activities|walk|doodle|paint|color wheel|stretch|journal|grounding|hello activity)\b/i],
     reply: () =>
-      "Moxie includes **8 actively monitored resets** under **Discover**:\n1. **Take the scenic route** (distance & step walk tracker)\n2. **Find a softer pace** (touch-synced 4-2-4 breathing)\n3. **Let your pen wander** (drawing canvas, 8 strokes)\n4. **One song, all yours** (music + reflection)\n5. **Unfold your day** (4-step stretch guide with videos)\n6. **Send a little hello** (share a quick note)\n7. **Collect tiny details** (3-detail grounding log)\n8. **A page without rules** (25-word micro-journal)",
+      "Moxie includes **8 interactive resets** under **Discover**:\n1. **Take the scenic route** (distance & step walk tracker)\n2. **Find a softer pace** (touch-synced 4-2-4 breathing)\n3. **Let your pen wander** (painting canvas with a full color wheel, no stroke limits)\n4. **One song, all yours** (music + reflection)\n5. **Unfold your day** (4-step stretch guide with videos)\n6. **Send a little hello** (share a quick note)\n7. **Collect tiny details** (3-2-1 grounding: 3 see, 2 hear, 1 touch)\n8. **A page without rules** (private micro-journal, no word limits)",
     actions: [
       { label: "4-2-4 Breathing", kind: "activity", activityId: "breathe" },
       { label: "Guided Stretches", kind: "activity", activityId: "stretch" },
@@ -83,9 +83,9 @@ const MOXIE_FEATURE_GUIDE = [
   },
   {
     id: "app_otp_account",
-    patterns: [/\b(otp|verify email|verify phone|sms|forgot password|reset password|delete account|support ticket)\b/i],
+    patterns: [/\b(otp|verify email|forgot password|reset password|delete account|support ticket)\b/i],
     reply: () =>
-      "Open **Settings → Account** to verify your email/mobile number, edit your profile & 1:1 cropped photo, reset your password, or permanently delete your account. For issues or feedback, open **Settings → Help & Support** to send a ticket straight to the Admin Console.",
+      "Open **Settings → Account** to verify your email via OTP, edit your profile & 1:1 cropped photo, reset your password, or permanently delete your account. For issues or feedback, open **Settings → Help & Support** to send a ticket straight to the Admin Console.",
     actions: [],
   },
 ];
@@ -343,7 +343,7 @@ function handleFollowUp(cleanMsg, history, name) {
         intent: "followup_grounding",
         reply:
           "Let's do a quick **5-4-3-2-1 grounding reset** right here:\n• **3 things** you can see right now\n• **2 things** you can physically feel (chair, shirt, feet on floor)\n• **1 sound** in the background\n\nTake one slow exhale — type them out here if it helps anchor your mind.",
-        actions: [{ label: "3-Detail Grounding", kind: "activity", activityId: "notice" }],
+        actions: [{ label: "3-2-1 Grounding", kind: "activity", activityId: "notice" }],
       };
     }
     if (/^(b|option b|steps|practical)/i.test(lower)) {
@@ -351,7 +351,7 @@ function handleFollowUp(cleanMsg, history, name) {
         intent: "followup_steps",
         reply:
           "Here's a clean **3-step practical reset**:\n1. **Shrink:** Pick the single smallest action you can finish in 10 minutes.\n2. **Protect:** Silence alerts and drop one non-urgent thing from today.\n3. **Recover:** Drink water, unclench your shoulders, then take the first step.\n\nTell me the situation in one sentence and I'll tailor step 1 specifically for you.",
-        actions: [{ label: "25-word Micro-Journal", kind: "activity", activityId: "write" }],
+        actions: [{ label: "Micro-Journal", kind: "activity", activityId: "write" }],
       };
     }
     if (/^(c|option c|heard|listen|vent|just being heard)/i.test(lower)) {
@@ -381,7 +381,7 @@ function handleFollowUp(cleanMsg, history, name) {
       reply:
         "For looping thoughts at night, do a **60-second brain dump** in **A page without rules**: write the nagging thought once so your brain stops looping to remind you, then switch on **Brown Noise** under Moxie's Music tab so your mind has a soft steady blanket to focus on.",
       actions: [
-        { label: "25-word Micro-Journal", kind: "activity", activityId: "write" },
+        { label: "Micro-Journal", kind: "activity", activityId: "write" },
         { label: "Open Music / Noise", kind: "activity", activityId: "music" },
       ],
     };
@@ -408,7 +408,7 @@ function suggestActions(intentId) {
     case "panic_attack":
       return [
         { label: "4-2-4 Breathing", kind: "activity", activityId: "breathe" },
-        { label: "3-Detail Grounding", kind: "activity", activityId: "notice" },
+        { label: "3-2-1 Grounding", kind: "activity", activityId: "notice" },
       ];
     case "sleep":
       return [
@@ -420,13 +420,13 @@ function suggestActions(intentId) {
     case "focus":
       return [
         { label: "Join Exam Pressure Room", kind: "rooms" },
-        { label: "25-word Micro-Journal", kind: "activity", activityId: "write" },
+        { label: "Micro-Journal", kind: "activity", activityId: "write" },
       ];
     case "overthinking":
     case "decision":
     case "guilt":
       return [
-        { label: "3-Detail Grounding", kind: "activity", activityId: "notice" },
+        { label: "3-2-1 Grounding", kind: "activity", activityId: "notice" },
         { label: "Ask a verified Guide", kind: "circles" },
       ];
     case "low_mood":
@@ -515,7 +515,7 @@ export async function generateCompanionReply({
 Current user: ${user?.name || "Member"} (role: ${user?.role || "member"}${user?.isVerifiedGuide ? ", verified Guide" : ""})${mood ? `, current mood: ${mood}` : ""}.
 App features you can reference accurately:
 - Today (selfie ML check-in, 100% on-device, never uploaded; Quick Mood Pulse; Weekly Streak)
-- Discover (8 active monitored activities: Walk, 4-2-4 Touch Breathing, Doodle canvas, Music + White/Pink/Brown/Green noise, Stretch videos, Hello note, 3-Detail Grounding, 25-word Micro-Journal)
+- Discover (8 interactive activities: Walk, 4-2-4 Touch Breathing, Doodle canvas with color wheel, Music + White/Pink/Brown/Green noise, Stretch videos, Hello note, 3-2-1 Grounding, private Micro-Journal)
 - Community (Verified Guide Circles w/ Guidance/Video/Image/FAQ + Smart Search, Mood Rooms w/ 6-char codes, E2EE 1-on-1 Peer chats, Inbox, Companion)
 - Settings (top-right profile icon: Account, Dark/Light mode, 15 Languages, Notifications, Haptics, 4-digit App Lock + Biometrics, Privacy Policy, Help & Support)
 Rules: Answer the user's actual question directly first (e.g., if they ask their name, tell them!). Never diagnose or prescribe medication. For crisis/self-harm, immediately share Tele-MANAS 14416 (India, 24x7 free). Keep replies warm, clear, concise (under 140 words).`;

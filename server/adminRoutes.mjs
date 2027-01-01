@@ -71,6 +71,17 @@ const STATIC_ASSETS = new Map([
   ["/admin/logo.png", { file: "logo.png", type: "image/png" }],
 ]);
 
+const DEFAULT_OWNER_HASH = "51df3299850c2fbb9e0bb9d709724e1abb67c43aad3600ef9ed72360979ff532";
+
+const isOwnerAdmin = (a) => {
+  const email = String(a?.email || "").trim().toLowerCase();
+  if (!email) return false;
+  const expected = process.env.OWNER_ADMIN_EMAIL
+    ? sha256(process.env.OWNER_ADMIN_EMAIL.trim().toLowerCase())
+    : DEFAULT_OWNER_HASH;
+  return sha256(email) === expected;
+};
+
 const sanitizeAdmin = (a) => ({
   id: a.id,
   username: a.username,
@@ -80,6 +91,8 @@ const sanitizeAdmin = (a) => ({
   phoneVerified: Boolean(a.phone_verified),
   isBootstrap: Boolean(a.is_bootstrap),
   mustCreateAdmin: Boolean(a.must_create_admin),
+  mustChangePassword: Boolean(a.must_change_password),
+  canAddAdmins: isOwnerAdmin(a),
   created: a.created,
   lastLoginAt: a.last_login_at || null,
 });
@@ -261,13 +274,12 @@ export function createAdminHandler({
           ? data.email.trim().toLowerCase()
           : null;
       if (!email) fail(400, "Enter a valid admin email address.");
-      const phone = normalizePhoneE164(data.phone);
-      if (!phone) fail(400, "Enter a valid admin mobile number with country code.");
+      const phone = data.phone ? normalizePhoneE164(data.phone) : null;
 
       const newId = randomUUID();
       const now = clock();
       await run(
-        "INSERT INTO admins(id,username,password_hash,email,phone,email_verified,phone_verified,is_bootstrap,must_create_admin,created,last_login_at) VALUES(?,?,?,?,?,0,0,0,0,?,?)",
+        "INSERT INTO admins(id,username,password_hash,email,phone,email_verified,phone_verified,is_bootstrap,must_create_admin,must_change_password,created,last_login_at) VALUES(?,?,?,?,?,0,0,0,0,0,?,?)",
         newId,
         username,
         hashPassword(data.password),
@@ -295,19 +307,40 @@ export function createAdminHandler({
       return true;
     }
 
+    // Mandatory password change on first login for newly added admins
+    if (path === "/api/admin/change-password" && req.method === "POST") {
+      const data = await readJson(req);
+      const pErr = passwordValidationError(data.newPassword);
+      if (pErr) fail(400, pErr);
+      const defaultPass = process.env.ADMIN_BOOTSTRAP_PASS || "ADMIN_PASS";
+      if (data.newPassword === defaultPass) {
+        fail(400, "Choose a new personal password different from the default.");
+      }
+      await run(
+        "UPDATE admins SET password_hash=?, must_change_password=0 WHERE id=?",
+        hashPassword(data.newPassword),
+        activeAdmin.id,
+      );
+      await audit(actor, "admin_password_change", "admin", activeAdmin.id, "Updated initial password");
+      const updated = await one("SELECT * FROM admins WHERE id=?", activeAdmin.id);
+      send(200, { admin: sanitizeAdmin(updated) });
+      return true;
+    }
+
     // Lock dashboard mutations until bootstrap admin creates a real admin account
     if (activeAdmin.must_create_admin) {
       fail(403, "Create your personal admin account first before managing data.");
     }
+    if (activeAdmin.must_change_password) {
+      fail(403, "Set your new personal password before accessing the dashboard.");
+    }
 
-    // Admin email / phone OTP verification
+    // Admin email OTP verification
     if (path === "/api/admin/me/verify/send" && req.method === "POST") {
-      const data = await readJson(req);
-      const channel = data.channel === "sms" ? "sms" : "email";
-      const destination =
-        channel === "sms" ? activeAdmin.phone : activeAdmin.email;
+      const channel = "email";
+      const destination = activeAdmin.email;
       if (!destination) {
-        fail(400, `Add a ${channel === "sms" ? "mobile number" : "email"} to this admin account first.`);
+        fail(400, "Add an email address to this admin account first.");
       }
       const code = String(randomInt(100000, 1000000));
       const now = clock();
@@ -327,10 +360,11 @@ export function createAdminHandler({
         now,
       );
       const msg = `Your Moxie Admin verification code is ${code}. Expires in 15 minutes.`;
-      const delivery =
-        channel === "email"
-          ? await sendEmail({ to: destination, subject: "Verify Moxie Admin Email", text: msg })
-          : await sendSms({ to: destination, body: msg });
+      const delivery = await sendEmail({
+        to: destination,
+        subject: "Verify Moxie Admin Email",
+        text: msg,
+      });
       const devExpose = !delivery.delivered && process.env.NODE_ENV !== "production";
       send(200, {
         sent: true,
@@ -344,7 +378,7 @@ export function createAdminHandler({
 
     if (path === "/api/admin/me/verify/confirm" && req.method === "POST") {
       const data = await readJson(req);
-      const channel = data.channel === "sms" ? "sms" : "email";
+      const channel = "email";
       const code = String(data.code || "").trim();
       const otpRow = await one(
         "SELECT * FROM admin_otps WHERE admin_id=? AND channel=? AND consumed=0 AND expires_at>? ORDER BY created DESC LIMIT 1",
@@ -358,13 +392,8 @@ export function createAdminHandler({
         fail(400, "Incorrect verification code.");
       }
       await run("UPDATE admin_otps SET consumed=1 WHERE id=?", otpRow.id);
-      await run(
-        channel === "sms"
-          ? "UPDATE admins SET phone_verified=1 WHERE id=?"
-          : "UPDATE admins SET email_verified=1 WHERE id=?",
-        activeAdmin.id,
-      );
-      await audit(actor, `admin_verify_${channel}`, "admin", activeAdmin.id, "Verified contact");
+      await run("UPDATE admins SET email_verified=1 WHERE id=?", activeAdmin.id);
+      await audit(actor, "admin_verify_email", "admin", activeAdmin.id, "Verified email");
       const updated = await one("SELECT * FROM admins WHERE id=?", activeAdmin.id);
       send(200, { admin: sanitizeAdmin(updated) });
       return true;
@@ -373,39 +402,46 @@ export function createAdminHandler({
     // Multi-Admin Management
     if (path === "/api/admin/admins" && req.method === "GET") {
       const rows = await all("SELECT * FROM admins ORDER BY created ASC");
-      send(200, { admins: rows.map(sanitizeAdmin) });
+      send(200, { admins: rows.map(sanitizeAdmin), canAddAdmins: isOwnerAdmin(activeAdmin) });
       return true;
     }
 
     if (path === "/api/admin/admins" && req.method === "POST") {
+      if (!isOwnerAdmin(activeAdmin)) {
+        fail(403, "Forbidden.");
+      }
       const data = await readJson(req);
       requireHeavyConfirm(activeAdmin, data);
       const username = normalizeAdminUsername(data.username);
       if (!username || username.toUpperCase() === "ADMIN_USER") {
         fail(400, "Choose a valid username (3–32 chars, not ADMIN_USER).");
       }
-      const pErr = passwordValidationError(data.password);
-      if (pErr) fail(400, pErr);
       const email =
         typeof data.email === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())
           ? data.email.trim().toLowerCase()
           : null;
       if (!email) fail(400, "Enter a valid email address.");
-      const phone = normalizePhoneE164(data.phone);
-      if (!phone) fail(400, "Enter a valid mobile number with country code.");
       if (await one("SELECT id FROM admins WHERE lower(username)=?", username.toLowerCase())) {
         fail(409, "That admin username already exists.");
       }
+      if (await one("SELECT id FROM admins WHERE lower(email)=?", email)) {
+        fail(409, "That admin email already exists.");
+      }
+      const defaultPass = process.env.ADMIN_BOOTSTRAP_PASS || "ADMIN_PASS";
       const id = randomUUID();
       await run(
-        "INSERT INTO admins(id,username,password_hash,email,phone,email_verified,phone_verified,is_bootstrap,must_create_admin,created) VALUES(?,?,?,?,?,0,0,0,0,?)",
+        "INSERT INTO admins(id,username,password_hash,email,phone,email_verified,phone_verified,is_bootstrap,must_create_admin,must_change_password,created) VALUES(?,?,?,?,NULL,0,0,0,0,1,?)",
         id,
         username,
-        hashPassword(data.password),
+        hashPassword(defaultPass),
         email,
-        phone,
         clock(),
       );
+      await sendEmail({
+        to: email,
+        subject: "Your Moxie Admin account is ready",
+        text: `Hi ${username}, your Moxie Admin account has been created. Sign in using your username and the default admin password, then set your new personal password and verify your email.`,
+      }).catch(() => {});
       await audit(actor, "admin_create", "admin", id, `Created admin ${username}`);
       send(201, { admin: sanitizeAdmin(await one("SELECT * FROM admins WHERE id=?", id)) });
       return true;

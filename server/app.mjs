@@ -439,6 +439,7 @@ export function createApi({
     }
 
     await ensureColumn("circle_guides", "kind", "TEXT NOT NULL DEFAULT 'guidance'");
+    await ensureColumn("admins", "must_change_password", "INTEGER NOT NULL DEFAULT 0");
     await ensureColumn("circle_guides", "media_url", "TEXT");
     await ensureColumn("circle_guides", "media_mime", "TEXT");
     await ensureColumn("circle_guides", "keywords", "TEXT");
@@ -915,7 +916,7 @@ export function createApi({
       const path = url.pathname;
 
       if (path === "/api/health" && req.method === "GET")
-        return send(200, { ok: true, app: "moxie", version: "1.4.0", storage: db.kind });
+        return send(200, { ok: true, app: "moxie", version: "1.5.0", storage: db.kind });
 
       await ready;
 
