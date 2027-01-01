@@ -1,0 +1,65 @@
+{
+  "expo": {
+    "name": "Moxie",
+    "slug": "moxie",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.moxie.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Allow Moxie to track distance during your scenic walk activity. Location stays on your device.",
+        "NSMotionUsageDescription": "Allow Moxie to count steps and sense gentle movement during walk and stretch activities. Data stays on your device."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#F5EECD",
+        "foregroundImage": "./assets/adaptive-icon.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.moxie.app",
+      "permissions": [
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACTIVITY_RECOGNITION"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Moxie to take a selfie for a private, on-device expression check.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Moxie to measure distance during your scenic walk. Location never leaves your device."
+        }
+      ],
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "Allow Moxie to track steps and gentle motion during walk and stretch activities."
+        }
+      ],
+      "expo-font",
+      "expo-asset",
+      "expo-router",
+      "expo-secure-store",
+      "expo-video"
+    ],
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "output": "single"
+    },
+    "scheme": "moxie"
+  }
+}

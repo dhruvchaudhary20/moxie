@@ -1,0 +1,28 @@
+{
+  "model": "enet_b2_7",
+  "selection": "First 25 test rows of each target class, without filtering for correctness.",
+  "source": "https://datasets-server.huggingface.co/rows?dataset=abhilash88%2Ffer2013-enhanced&config=default&split=test",
+  "summary": {
+    "angry": {
+      "total": 25,
+      "baselineCorrect": 10,
+      "candidateCorrect": 15
+    },
+    "sad": {
+      "total": 25,
+      "baselineCorrect": 11,
+      "candidateCorrect": 12
+    },
+    "neutral": {
+      "total": 25,
+      "baselineCorrect": 16,
+      "candidateCorrect": 18
+    },
+    "happy": {
+      "total": 25,
+      "baselineCorrect": 20,
+      "candidateCorrect": 20
+    }
+  },
+  "limitations": "Small deterministic sanity check on 48x48 public cropped faces, not a representative phone-camera benchmark. Candidate may have seen overlapping source images during training; overlap not audited."
+}

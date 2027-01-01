@@ -1,0 +1,8 @@
+face.jpg is the standard Lena computer-vision test sample from OpenCV 4.10.0:
+https://raw.githubusercontent.com/opencv/opencv/4.10.0/samples/data/lena.jpg
+Used only as a local development smoke-test fixture. It is not imported into or distributed with the app bundle.
+This fixture checks that inference runs, not the accuracy of emotion prediction.
+
+smile.png: public-domain NASA astronaut Eileen Collins portrait, distributed with scikit-image:
+https://raw.githubusercontent.com/scikit-image/scikit-image/v0.19.3/skimage/data/astronaut.png
+Used only to verify that a second, smiling face produces fresh, different scores. Not bundled in the app.

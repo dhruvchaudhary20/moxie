@@ -1,0 +1,21 @@
+[Unit]
+Description=Moxie Community & Music API Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=moxie
+Group=moxie
+WorkingDirectory=/opt/moxie
+EnvironmentFile=/opt/moxie/.env
+ExecStart=/usr/bin/node /opt/moxie/server/index.mjs
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/moxie/data
+
+[Install]
+WantedBy=multi-user.target

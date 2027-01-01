@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: moxie-api
+    runtime: node
+    plan: free
+    buildCommand: "echo 'Zero-dependency Node.js backend — no build needed.'"
+    startCommand: "node server/index.mjs"
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: HOST
+        value: "0.0.0.0"
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      - key: ALLOWED_ORIGINS
+        value: "http://localhost:8081,http://127.0.0.1:8081"
+      - key: SPOTIFY_CLIENT_ID
+        sync: false
+      - key: SPOTIFY_CLIENT_SECRET
+        sync: false

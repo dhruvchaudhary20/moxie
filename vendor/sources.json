@@ -1,0 +1,18 @@
+{
+  "face-api.min.js": {
+    "url": "https://raw.githubusercontent.com/justadudewhohacks/face-api.js/8609b25a15f417398a4d2b95dc91985cd1e0c0c3/dist/face-api.min.js",
+    "sha256": "5d66ec95338d7fcc365ce15481b8599baf4b6e22c9a624b76d4ca821a669a659"
+  },
+  "LICENSE": {
+    "url": "https://raw.githubusercontent.com/justadudewhohacks/face-api.js/8609b25a15f417398a4d2b95dc91985cd1e0c0c3/LICENSE",
+    "sha256": "d5480b4d4e46880107a56db666697ec3e90def81a8fc829e530b1c291e3172a5"
+  },
+  "tiny_face_detector_model-weights_manifest.json": {
+    "url": "https://raw.githubusercontent.com/justadudewhohacks/face-api.js/8609b25a15f417398a4d2b95dc91985cd1e0c0c3/weights/tiny_face_detector_model-weights_manifest.json",
+    "sha256": "14c60659a31b6b7b1320077171b8f8adcb24ef0e62dde62ce603bcb49a1b49b5"
+  },
+  "tiny_face_detector_model-shard1": {
+    "url": "https://raw.githubusercontent.com/justadudewhohacks/face-api.js/8609b25a15f417398a4d2b95dc91985cd1e0c0c3/weights/tiny_face_detector_model-shard1",
+    "sha256": "b7503ce7df31039b1c43316a9b865cab6a70dd748cc602d3fa28b551503c3871"
+  }
+}
