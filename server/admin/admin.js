@@ -193,7 +193,10 @@
     };
     $("page-title").textContent = titles[tab] || "Admin";
     const content = $("content");
-    content.innerHTML = `<p class="muted">Loading…</p>`;
+    content.innerHTML =
+      tab === "overview"
+        ? `<div class="skel-grid">${'<div class="skel kpi-s"></div>'.repeat(6)}</div><div class="skel card-s" style="height:220px"></div>`
+        : `<div class="skel bar-s" style="max-width:340px"></div>${'<div class="skel row-s"></div>'.repeat(4)}<div class="skel card-s"></div>`;
 
     try {
       if (tab === "overview") {

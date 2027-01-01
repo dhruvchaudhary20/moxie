@@ -100,6 +100,7 @@ export function AccountScreen({
   savedCount,
   onResetLocalData,
   onOpenCommunity,
+  onOpenSettings,
 }: {
   user: UserProfile | null;
   onAuthChange: (next: UserProfile | null) => void;
@@ -108,6 +109,7 @@ export function AccountScreen({
   savedCount: number;
   onResetLocalData: () => void;
   onOpenCommunity: () => void;
+  onOpenSettings?: () => void;
 }) {
   const { palette, isDark } = useTheme();
   const { isWide } = useLayout();
@@ -253,6 +255,161 @@ export function AccountScreen({
   const confirmMismatch =
     confirmPassword.length > 0 && confirmPassword !== password;
 
+  const canSubmitAuth =
+    !(contactMode === "email" ? !email.trim() : !fullPhone) &&
+    Boolean(password) &&
+    (authMode !== "register" ||
+      (Boolean(name.trim()) &&
+        consent &&
+        passValid &&
+        password === confirmPassword &&
+        (role !== "specialist" ||
+          (Boolean(specialty.trim()) &&
+            Boolean(licenseNumber.trim()) &&
+            Boolean(credentialDoc)))));
+
+  const submitAuth = () => {
+    if (busy || !canSubmitAuth || authMode === "forgot") return;
+    void runAction(
+      authMode === "login" ? "Signing in…" : "Creating account…",
+      async () => {
+        const idVal = contactMode === "email" ? email.trim() : fullPhone;
+        const endpoint =
+          authMode === "login" ? "/api/auth/login" : "/api/auth/register";
+        const payload =
+          authMode === "login"
+            ? { identifier: idVal, password }
+            : {
+                ...(contactMode === "email"
+                  ? { email: email.trim() }
+                  : { phone: fullPhone }),
+                password,
+                name: name.trim(),
+                fullName: name.trim(),
+                role,
+                ...(dob.trim() ? { dob: dob.trim() } : {}),
+                gender,
+                ...(role === "specialist"
+                  ? {
+                      specialty: specialty.trim(),
+                      bio: bio.trim(),
+                      licenseNumber: licenseNumber.trim(),
+                      docName: credentialDoc!.name,
+                      docMime: credentialDoc!.mime,
+                      docData: credentialDoc!.dataUrl,
+                    }
+                  : {}),
+                consent,
+              };
+        const data = await api<{ token: string; user: UserProfile }>(endpoint, {
+          method: "POST",
+          body: payload,
+        });
+        await saveSession(data.token);
+        setToken(data.token);
+        setPassword("");
+        setConfirmPassword("");
+        try {
+          const kp = await getOrCreateKeyPair(data.user.id);
+          const synced = await api<UserProfile>("/api/me", {
+            method: "PATCH",
+            token: data.token,
+            body: { publicKey: kp.publicKey },
+          });
+          onAuthChange(synced);
+        } catch {
+          onAuthChange(data.user);
+        }
+        setNotice(
+          authMode === "login"
+            ? `Welcome back, ${data.user.name}.`
+            : role === "specialist"
+              ? "Account created! Your Guide credentials are pending admin review."
+              : `Account created for ${data.user.name}.`,
+        );
+      },
+    );
+  };
+
+  const submitVerifyOtp = () => {
+    if (busy || !verifyChannel || verifyCode.trim().length < 6 || !token) return;
+    void runAction("Verifying…", async () => {
+      try {
+        const updated = await api<UserProfile>("/api/me/verify/confirm", {
+          method: "POST",
+          token,
+          body: { channel: verifyChannel, code: verifyCode.trim() },
+        });
+        setOtpStatus("success");
+        setTimeout(() => {
+          onAuthChange(updated);
+          setVerifyChannel(null);
+          setVerifyCode("");
+          setOtpStatus("idle");
+          setNotice("Verified!");
+        }, 650);
+      } catch (err) {
+        setOtpStatus("error");
+        throw err;
+      }
+    });
+  };
+
+  const submitForgotSend = () => {
+    const idVal = contactMode === "email" ? email.trim() : fullPhone;
+    if (busy || !idVal) return;
+    void runAction("Sending code…", async () => {
+      const res = await api<{ delivered: boolean; devCode?: string }>(
+        "/api/auth/forgot-password",
+        { method: "POST", body: { identifier: idVal } },
+      );
+      setResetSent(true);
+      setNotice(
+        res.delivered
+          ? "Reset code sent."
+          : res.devCode
+            ? `Code ready (dev mode): ${res.devCode}`
+            : "If that account exists, a reset code was generated (email/SMS sender not configured on server yet).",
+      );
+    });
+  };
+
+  const submitResetPassword = () => {
+    const idVal = contactMode === "email" ? email.trim() : fullPhone;
+    if (
+      busy ||
+      !idVal ||
+      resetCode.trim().length < 6 ||
+      passwordValidationError(newPassword) !== null
+    ) {
+      return;
+    }
+    void runAction("Updating…", async () => {
+      try {
+        await api("/api/auth/reset-password", {
+          method: "POST",
+          body: {
+            identifier: idVal,
+            code: resetCode.trim(),
+            newPassword,
+          },
+        });
+        setOtpStatus("success");
+        setTimeout(() => {
+          setAuthMode("login");
+          setResetSent(false);
+          setResetCode("");
+          setNewPassword("");
+          setOtpStatus("idle");
+          setNotice("Password updated! Sign in with your new password.");
+        }, 750);
+      } catch (err) {
+        setOtpStatus("error");
+        throw err;
+      }
+    });
+  };
+
   const accountFooter = (
     <View style={[s.footer, { borderTopColor: palette.border }]}>
       <View style={s.footerLinks}>
@@ -279,7 +436,7 @@ export function AccountScreen({
         </Pressable>
       </View>
       <Text style={{ fontSize: 11, color: palette.muted, textAlign: "center" }}>
-        Moxie v1.1 · Grounded everyday wellness
+        Moxie v1.3.0 · Grounded everyday wellness
       </Text>
     </View>
   );
@@ -456,63 +613,31 @@ export function AccountScreen({
                     setVerifyCode(next);
                     if (otpStatus !== "idle") setOtpStatus("idle");
                   }}
+                  onSubmit={submitVerifyOtp}
+                  onAutoReset={() => setOtpStatus("idle")}
                 />
                 <Button
                   compact
                   title={busy ? "Verifying…" : "Confirm code"}
                   disabled={busy || verifyCode.trim().length < 6}
-                  onPress={() =>
-                    void runAction("Verifying…", async () => {
-                      try {
-                        const updated = await api<UserProfile>("/api/me/verify/confirm", {
-                          method: "POST",
-                          token,
-                          body: { channel: verifyChannel, code: verifyCode.trim() },
-                        });
-                        setOtpStatus("success");
-                        setTimeout(() => {
-                          onAuthChange(updated);
-                          setVerifyChannel(null);
-                          setVerifyCode("");
-                          setOtpStatus("idle");
-                          setNotice("Verified!");
-                        }, 650);
-                      } catch (err) {
-                        setOtpStatus("error");
-                        throw err;
-                      }
-                    })
-                  }
+                  onPress={submitVerifyOtp}
                 />
               </View>
             )}
 
-            {/* Notification Preference */}
-            <View style={s.switchRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 13, fontWeight: "700", color: palette.ink }}>
-                  Silent community notifications
+            {onOpenSettings && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={onOpenSettings}
+                style={[s.contactRow, { backgroundColor: palette.surface, borderColor: palette.border }]}
+              >
+                <Icon name="bell" size={15} color={palette.muted} />
+                <Text style={{ flex: 1, fontSize: 12.5, fontWeight: "600", color: palette.muted }}>
+                  Manage notifications, theme, language &amp; App Lock in Settings
                 </Text>
-                <Text style={{ fontSize: 12, color: palette.muted }}>
-                  Keep inbox alerts quiet without push sounds.
-                </Text>
-              </View>
-              <Switch
-                value={user.notificationsSilent}
-                onValueChange={(next) =>
-                  void runAction("Saving…", async () => {
-                    const updated = await api<UserProfile>("/api/me", {
-                      method: "PATCH",
-                      token,
-                      body: { notificationsSilent: next },
-                    });
-                    onAuthChange(updated);
-                  })
-                }
-                thumbColor={user.notificationsSilent ? "#FFFBF0" : isDark ? "#B4A491" : "#FAF6E6"}
-                trackColor={{ false: isDark ? "#3B3128" : "#D6CEB4", true: palette.accent }}
-              />
-            </View>
+                <Icon name="chevron-right" size={15} color={palette.muted} />
+              </Pressable>
+            )}
           </View>
         )}
 
@@ -1059,6 +1184,11 @@ export function AccountScreen({
             autoComplete="off"
             importantForAutofill="no"
             keyboardType="email-address"
+            returnKeyType={authMode === "forgot" ? "go" : "done"}
+            onSubmitEditing={() => {
+              if (authMode === "forgot" && !resetSent) submitForgotSend();
+              else if (authMode !== "forgot") submitAuth();
+            }}
             style={[s.inputInner, { color: palette.ink }]}
           />
         </View>
@@ -1075,6 +1205,11 @@ export function AccountScreen({
               keyboardType="phone-pad"
               autoComplete="off"
               importantForAutofill="no"
+              returnKeyType={authMode === "forgot" ? "go" : "done"}
+              onSubmitEditing={() => {
+                if (authMode === "forgot" && !resetSent) submitForgotSend();
+                else if (authMode !== "forgot") submitAuth();
+              }}
               style={[s.inputInner, { color: palette.ink }]}
             />
           </View>
@@ -1116,6 +1251,10 @@ export function AccountScreen({
           placeholder="Password"
           showChecklist={authMode === "register"}
           hasError={Boolean(error)}
+          returnKeyType={authMode === "login" ? "go" : "next"}
+          onSubmitEditing={() => {
+            if (authMode === "login") submitAuth();
+          }}
         />
       )}
 
@@ -1126,6 +1265,8 @@ export function AccountScreen({
             onChangeText={setConfirmPassword}
             placeholder="Re-enter password"
             hasError={confirmMismatch}
+            returnKeyType="go"
+            onSubmitEditing={submitAuth}
           />
           {confirmMismatch && (
             <Text style={{ fontSize: 12, color: palette.error }}>
@@ -1177,23 +1318,7 @@ export function AccountScreen({
               loadingTitle="Sending code…"
               loading={busy}
               disabled={contactMode === "email" ? !email.trim() : !fullPhone}
-              onPress={() =>
-                void runAction("Sending code…", async () => {
-                  const idVal = contactMode === "email" ? email.trim() : fullPhone;
-                  const res = await api<{ delivered: boolean; devCode?: string }>(
-                    "/api/auth/forgot-password",
-                    { method: "POST", body: { identifier: idVal } },
-                  );
-                  setResetSent(true);
-                  setNotice(
-                    res.delivered
-                      ? "Reset code sent."
-                      : res.devCode
-                        ? `Code ready (dev mode): ${res.devCode}`
-                        : "If that account exists, a reset code was generated (email/SMS sender not configured on server yet).",
-                  );
-                })
-              }
+              onPress={submitForgotSend}
             />
           ) : (
             <>
@@ -1207,12 +1332,16 @@ export function AccountScreen({
                   setResetCode(next);
                   if (otpStatus !== "idle") setOtpStatus("idle");
                 }}
+                onSubmit={submitResetPassword}
+                onAutoReset={() => setOtpStatus("idle")}
               />
               <PasswordField
                 value={newPassword}
                 onChangeText={setNewPassword}
                 placeholder="New strong password"
                 showChecklist
+                returnKeyType="go"
+                onSubmitEditing={submitResetPassword}
               />
               <LoadingButton
                 title="Update password"
@@ -1222,33 +1351,7 @@ export function AccountScreen({
                   resetCode.trim().length < 6 ||
                   passwordValidationError(newPassword) !== null
                 }
-                onPress={() =>
-                  void runAction("Updating…", async () => {
-                    const idVal = contactMode === "email" ? email.trim() : fullPhone;
-                    try {
-                      await api("/api/auth/reset-password", {
-                        method: "POST",
-                        body: {
-                          identifier: idVal,
-                          code: resetCode.trim(),
-                          newPassword,
-                        },
-                      });
-                      setOtpStatus("success");
-                      setTimeout(() => {
-                        setAuthMode("login");
-                        setResetSent(false);
-                        setResetCode("");
-                        setNewPassword("");
-                        setOtpStatus("idle");
-                        setNotice("Password updated! Sign in with your new password.");
-                      }, 750);
-                    } catch (err) {
-                      setOtpStatus("error");
-                      throw err;
-                    }
-                  })
-                }
+                onPress={submitResetPassword}
               />
             </>
           )}
@@ -1271,79 +1374,8 @@ export function AccountScreen({
             (authMode === "login" ? "Signing in…" : "Creating account…")
           }
           loading={busy}
-          disabled={
-            (contactMode === "email" ? !email.trim() : !fullPhone) ||
-            !password ||
-            (authMode === "register" &&
-              (!name.trim() ||
-                !consent ||
-                !passValid ||
-                password !== confirmPassword ||
-                (role === "specialist" &&
-                  (!specialty.trim() || !licenseNumber.trim() || !credentialDoc))))
-          }
-          onPress={() =>
-            void runAction(
-              authMode === "login" ? "Signing in…" : "Creating account…",
-              async () => {
-                const idVal = contactMode === "email" ? email.trim() : fullPhone;
-                const endpoint =
-                  authMode === "login" ? "/api/auth/login" : "/api/auth/register";
-                const payload =
-                  authMode === "login"
-                    ? { identifier: idVal, password }
-                    : {
-                        ...(contactMode === "email"
-                          ? { email: email.trim() }
-                          : { phone: fullPhone }),
-                        password,
-                        name: name.trim(),
-                        fullName: name.trim(),
-                        role,
-                        ...(dob.trim() ? { dob: dob.trim() } : {}),
-                        gender,
-                        ...(role === "specialist"
-                          ? {
-                              specialty: specialty.trim(),
-                              bio: bio.trim(),
-                              licenseNumber: licenseNumber.trim(),
-                              docName: credentialDoc!.name,
-                              docMime: credentialDoc!.mime,
-                              docData: credentialDoc!.dataUrl,
-                            }
-                          : {}),
-                        consent,
-                      };
-                const data = await api<{ token: string; user: UserProfile }>(
-                  endpoint,
-                  { method: "POST", body: payload },
-                );
-                await saveSession(data.token);
-                setToken(data.token);
-                setPassword("");
-                setConfirmPassword("");
-                // Generate & upload E2EE public key for 1-on-1 peer chats
-                try {
-                  const kp = await getOrCreateKeyPair(data.user.id);
-                  const synced = await api<UserProfile>("/api/me", {
-                    method: "PATCH",
-                    token: data.token,
-                    body: { publicKey: kp.publicKey },
-                  });
-                  onAuthChange(synced);
-                } catch {
-                  onAuthChange(data.user);
-                }
-                setNotice(
-                  authMode === "login"
-                    ? `Welcome back, ${data.user.name}.`
-                    : role === "specialist"
-                      ? "Account created! Your Guide credentials are pending admin review."
-                      : `Account created for ${data.user.name}.`,
-                );
-              },
-            )
-          }
+          disabled={!canSubmitAuth}
+          onPress={submitAuth}
         />
       )}
     </View>

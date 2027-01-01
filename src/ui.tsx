@@ -13,6 +13,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import Feather from "@expo/vector-icons/Feather";
+import { useI18n } from "./i18n";
 import { useTheme } from "./theme";
 
 // Static fallback tokens matching light mode for any legacy style blocks.
@@ -64,6 +65,7 @@ export function Icon({
 
 export function ThemeToggle({ compact = false }: { compact?: boolean }) {
   const { isDark, toggleTheme, palette } = useTheme();
+  const { t } = useI18n();
   const [spin] = useState(() => new Animated.Value(0));
 
   const handlePress = () => {
@@ -115,7 +117,7 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
       </Animated.View>
       {!compact && (
         <Text style={{ fontSize: 12, fontWeight: "700", color: palette.ink }}>
-          {isDark ? "Light mode" : "Dark mode"}
+          {isDark ? t.lightMode : t.darkMode}
         </Text>
       )}
     </Pressable>

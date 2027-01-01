@@ -193,7 +193,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       const style = document.createElement("style");
       style.id = styleId;
       style.textContent =
-        "html, body, #root { transition: background-color 460ms cubic-bezier(.22,1,.36,1), color 400ms ease; }";
+        "html, body, #root { transition: background-color 640ms cubic-bezier(.22,1,.36,1), color 520ms ease; }";
       document.head.appendChild(style);
     }
   }, []);
@@ -228,15 +228,15 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
       Animated.timing(veilOpacity, {
         toValue: 0.96,
-        duration: 280,
+        duration: 380,
         easing: Easing.inOut(Easing.cubic),
         useNativeDriver: true,
       }).start(() => {
         setMode(next);
         Animated.timing(veilOpacity, {
           toValue: 0,
-          duration: 420,
-          delay: 40,
+          duration: 540,
+          delay: 60,
           easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }).start(() => {

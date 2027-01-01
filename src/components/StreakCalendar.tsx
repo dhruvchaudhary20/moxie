@@ -91,35 +91,15 @@ export function GlowingFireball({
   const tilt = active
     ? flicker.interpolate({ inputRange: [-1, 1], outputRange: ["-4deg", "4deg"] })
     : "0deg";
-  const auraOpacity = active
-    ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.22, 0.55] })
-    : 0;
-  const auraScale = active
-    ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1.32] })
-    : 1;
-
   return (
     <View
       style={{
-        width: size + 10,
-        height: size + 10,
+        width: size + 4,
+        height: size + 4,
         alignItems: "center",
         justifyContent: "center",
       }}
     >
-      {active && (
-        <Animated.View
-          style={{
-            position: "absolute",
-            width: size + 4,
-            height: size + 4,
-            borderRadius: 999,
-            backgroundColor: "#FF961F",
-            opacity: auraOpacity,
-            transform: [{ scale: auraScale }],
-          }}
-        />
-      )}
       <Animated.View style={{ transform: [{ scaleX }, { scaleY }, { rotate: tilt }] }}>
         <Svg width={size} height={size} viewBox="0 0 36 36">
           <Defs>

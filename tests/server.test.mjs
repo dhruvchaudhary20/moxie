@@ -423,3 +423,55 @@ test("music endpoint supports queryIndex 0|1|2", async (t) => {
   assert.deepEqual(receivedSpotify, [{ mood: "low", queryIndex: 1 }]);
   assert.equal((await call("/api/music?mood=low&queryIndex=3")).status, 400);
 });
+
+test("companion chatbot detects crisis & exam stress, and typing indicators work", async (t) => {
+  const { call, register } = await fixture(t);
+  const a = await register("Kabir");
+  const b = await register("Mira");
+
+  // Unauthenticated rejected
+  assert.equal(
+    (await call("/api/companion", undefined, { message: "hello" })).status,
+    401,
+  );
+
+  // Crisis safety triggers deterministic Tele-MANAS 14416 helpline
+  const crisis = await call("/api/companion", a.token, {
+    message: "I feel like I want to hurt myself",
+    mood: "low",
+  });
+  assert.equal(crisis.status, 200);
+  assert.equal(crisis.data.intent, "crisis");
+  assert.equal(crisis.data.suggestGuide, true);
+  assert.ok(crisis.data.reply.includes("14416"));
+
+  // Exam stress returns tailored guidance and room/activity actions
+  const exam = await call("/api/companion", a.token, {
+    message: "My exam pressure is overwhelming this week",
+    mood: "tense",
+  });
+  assert.equal(exam.status, 200);
+  assert.equal(exam.data.intent, "exam_stress");
+  assert.ok(Array.isArray(exam.data.actions) && exam.data.actions.length >= 1);
+
+  // Typing indicators show peer typing to others, never to self
+  const setTyping = await call("/api/typing", a.token, {
+    scope: "room",
+    targetId: "room-test-1",
+    typing: true,
+  });
+  assert.equal(setTyping.status, 200);
+  const selfView = await call("/api/typing?scope=room&targetId=room-test-1", a.token);
+  assert.equal(selfView.data.typing.length, 0);
+  const peerView = await call("/api/typing?scope=room&targetId=room-test-1", b.token);
+  assert.equal(peerView.data.typing.length, 1);
+  assert.equal(peerView.data.typing[0].name, "Kabir");
+
+  await call("/api/typing", a.token, {
+    scope: "room",
+    targetId: "room-test-1",
+    typing: false,
+  });
+  const cleared = await call("/api/typing?scope=room&targetId=room-test-1", b.token);
+  assert.equal(cleared.data.typing.length, 0);
+});

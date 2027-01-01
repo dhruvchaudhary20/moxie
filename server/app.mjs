@@ -22,6 +22,7 @@ import { spotifyCatalog } from "./spotify.mjs";
 import { extractKeywords, inferCategory, scoreFaqMatch } from "./faq.mjs";
 import { sendEmail, sendExpoPush, sendSms } from "./mailer.mjs";
 import { createAdminHandler } from "./adminRoutes.mjs";
+import { generateCompanionReply } from "./chatbot.mjs";
 
 const validateAvatarUrl = (raw) => {
   if (raw === undefined) return undefined;
@@ -756,6 +757,19 @@ export function createApi({
   };
 
   const limits = new Map();
+  const typingState = new Map(); // ephemeral key -> Map<userId, { name, until }>
+  const pruneTyping = (key) => {
+    const now = clock();
+    const bucket = typingState.get(key);
+    if (!bucket) return [];
+    const active = [];
+    for (const [uid, info] of bucket) {
+      if (info.until <= now) bucket.delete(uid);
+      else active.push({ id: uid, name: info.name });
+    }
+    if (bucket.size === 0) typingState.delete(key);
+    return active;
+  };
   function limit(key, max, window) {
     const now = clock();
     if (limits.size > 10000)
@@ -901,7 +915,7 @@ export function createApi({
       const path = url.pathname;
 
       if (path === "/api/health" && req.method === "GET")
-        return send(200, { ok: true, app: "moxie", version: "1.2.1", storage: db.kind });
+        return send(200, { ok: true, app: "moxie", version: "1.3.0", storage: db.kind });
 
       await ready;
 
@@ -1560,6 +1574,43 @@ export function createApi({
           now,
         );
         return send(201, { id, status: "open" });
+      }
+
+      // --- Moxie Companion Wellness Chatbot (Community) ---
+      if (path === "/api/companion" && req.method === "POST") {
+        limit(`companion:${user.id}`, 40, 60000);
+        const data = await body(req, 32768);
+        const msg = text(data.message, 1200, "Message");
+        const history = Array.isArray(data.history)
+          ? data.history.slice(-10).filter((h) => h && typeof h.text === "string")
+          : [];
+        const mood = typeof data.mood === "string" && Object.hasOwn(musicByMood, data.mood) ? data.mood : null;
+        return send(200, await generateCompanionReply({ message: msg, history, mood }));
+      }
+
+      // --- Ephemeral Chat Typing Indicators ---
+      if (path === "/api/typing" && req.method === "POST") {
+        const data = await body(req);
+        const scope = ["connection", "room", "circle"].includes(data.scope) ? data.scope : null;
+        const targetId = optionalText(data.targetId, 64, "Target");
+        if (!scope || !targetId) fail(400, "Invalid typing scope.");
+        const key = `${scope}:${targetId}`;
+        let bucket = typingState.get(key);
+        if (!bucket) {
+          bucket = new Map();
+          typingState.set(key, bucket);
+        }
+        if (data.typing === false) bucket.delete(user.id);
+        else bucket.set(user.id, { name: user.name, until: clock() + 5000 });
+        return send(200, { ok: true });
+      }
+
+      if (path === "/api/typing" && req.method === "GET") {
+        const scope = url.searchParams.get("scope");
+        const targetId = url.searchParams.get("targetId");
+        if (!scope || !targetId) return send(200, { typing: [] });
+        const typing = pruneTyping(`${scope}:${targetId}`).filter((t) => t.id !== user.id);
+        return send(200, { typing });
       }
 
       // --- Smart Auto-Sorted FAQ & Guidance Search ---

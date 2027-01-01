@@ -39,6 +39,10 @@ import {
 } from "./src/artwork";
 import { CameraScreen } from "./src/CameraScreen";
 import { AccountScreen } from "./src/AccountScreen";
+import { SettingsScreen } from "./src/SettingsScreen";
+import { AppLockGate } from "./src/components/AppLockGate";
+import { I18nProvider, useI18n } from "./src/i18n";
+import { triggerHaptic } from "./src/services/haptics";
 import { AudioBridgeHost } from "./src/audio/AudioBridgeHost";
 import { ExpressionSummary } from "./src/ExpressionSummary";
 import { ActivityScreen } from "./src/ActivityScreen";
@@ -74,7 +78,7 @@ import {
 } from "./src/ui";
 
 type Tab = "Today" | "Discover" | "Saved" | "Community" | "You";
-type Screen = "main" | "camera" | "confirm" | "activity" | "account";
+type Screen = "main" | "camera" | "confirm" | "activity" | "account" | "settings";
 
 const tabs = [
   { title: "Today", icon: "sun" },
@@ -157,6 +161,17 @@ function MobileNavDock({
   onSelect: (next: Tab) => void;
 }) {
   const { palette, isDark } = useTheme();
+  const { t } = useI18n();
+  const labelFor = (id: Tab) =>
+    id === "Today"
+      ? t.today
+      : id === "Discover"
+        ? t.discover
+        : id === "Saved"
+          ? t.saved
+          : id === "Community"
+            ? t.community
+            : t.you;
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, 6);
   const [dockWidth, setDockWidth] = useState(0);
@@ -365,7 +380,7 @@ function MobileNavDock({
             <Pressable
               key={item.title}
               accessibilityRole="tab"
-              accessibilityLabel={item.title}
+              accessibilityLabel={labelFor(item.title)}
               accessibilityState={{ selected: active }}
               onLayout={(e) => {
                 const { x, width } = e.nativeEvent.layout;
@@ -393,7 +408,7 @@ function MobileNavDock({
               <Text
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                minimumFontScale={0.8}
+                minimumFontScale={0.72}
                 style={[
                   s.navLabel,
                   isCompactPhone && { fontSize: 9.5, letterSpacing: 0 },
@@ -403,7 +418,7 @@ function MobileNavDock({
                   },
                 ]}
               >
-                {item.title}
+                {labelFor(item.title)}
               </Text>
             </Pressable>
           );
@@ -416,22 +431,28 @@ function MobileNavDock({
 export default function App() {
   return (
     <SafeAreaProvider>
-      <ThemeProvider>
-        <ErrorBoundary scope="Moxie">
-          <Moxie />
-        </ErrorBoundary>
-      </ThemeProvider>
+      <I18nProvider>
+        <ThemeProvider>
+          <AppLockGate>
+            <ErrorBoundary scope="Moxie">
+              <Moxie />
+            </ErrorBoundary>
+          </AppLockGate>
+        </ThemeProvider>
+      </I18nProvider>
     </SafeAreaProvider>
   );
 }
 
 function SidebarItem({
   title,
+  label,
   icon,
   active,
   onPress,
 }: {
   title: Tab;
+  label: string;
   icon: React.ComponentProps<typeof Icon>["name"];
   active: boolean;
   onPress: () => void;
@@ -442,7 +463,7 @@ function SidebarItem({
   return (
     <Pressable
       accessibilityRole="tab"
-      accessibilityLabel={title}
+      accessibilityLabel={label || title}
       accessibilityState={{ selected: active }}
       onPress={onPress}
       onHoverIn={() => setHovered(true)}
@@ -460,12 +481,15 @@ function SidebarItem({
         color={active ? activeFg : palette.ink}
       />
       <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.78}
         style={[
           s.sideItemText,
-          { color: active ? activeFg : palette.ink },
+          { color: active ? activeFg : palette.ink, flex: 1 },
         ]}
       >
-        {title}
+        {label || title}
       </Text>
     </Pressable>
   );
@@ -526,8 +550,19 @@ function formatLogLine(log: ActivityLog): { title: string; detail: string; icon:
 
 function Moxie() {
   const { palette, isDark } = useTheme();
+  const { t } = useI18n();
   const { isWide, isDesktop, width } = useLayout();
   const isCompactPhone = width < 360;
+  const tabLabel = (id: Tab) =>
+    id === "Today"
+      ? t.today
+      : id === "Discover"
+        ? t.discover
+        : id === "Saved"
+          ? t.saved
+          : id === "Community"
+            ? t.community
+            : t.you;
   const params = useLocalSearchParams<{
     tab?: string;
     view?: string;
@@ -542,12 +577,14 @@ function Moxie() {
     "confirm",
     "activity",
     "account",
+    "settings",
   ].includes(params.view || "")
     ? (params.view as Screen)
     : "main";
   const [slideDir, setSlideDir] = useState<1 | -1>(1);
   const setTab = React.useCallback(
     (next: Tab) => {
+      void triggerHaptic("selection");
       const currentIdx = tabs.findIndex((item) => item.title === tab);
       const nextIdx = tabs.findIndex((item) => item.title === next);
       if (nextIdx !== currentIdx) setSlideDir(nextIdx >= currentIdx ? 1 : -1);
@@ -630,6 +667,7 @@ function Moxie() {
   }
 
   function applyMood(next: Mood) {
+    void triggerHaptic("selection");
     setSelection(next);
     setMood(next);
     if (result) setRefinedByUser(true);
@@ -879,6 +917,7 @@ function Moxie() {
                 <SidebarItem
                   key={item.title}
                   title={item.title}
+                  label={tabLabel(item.title)}
                   icon={item.icon}
                   active={tab === item.title && screen === "main"}
                   onPress={() => setTab(item.title)}
@@ -943,7 +982,7 @@ function Moxie() {
             {screen === "main" ? (
               isWide ? (
                 <Text style={[s.headerLabel, { color: palette.muted }]}>
-                  {tab.toUpperCase()}
+                  {tabLabel(tab).toUpperCase()}
                 </Text>
               ) : (
                 <View
@@ -959,7 +998,9 @@ function Moxie() {
               <IconButton
                 name="arrow-left"
                 label="Go back"
-                onPress={() => setScreen("main")}
+                onPress={() =>
+                  setScreen(screen === "account" ? "settings" : "main")
+                }
               />
             )}
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -969,9 +1010,11 @@ function Moxie() {
                     ? "EXPRESSION CHECK"
                     : screen === "confirm"
                       ? "YOUR CHECK-IN"
-                      : screen === "account"
-                        ? "ACCOUNT & DATA"
-                        : "ACTIVE SESSION"}
+                      : screen === "settings"
+                        ? t.settings.toUpperCase()
+                        : screen === "account"
+                          ? "ACCOUNT & DATA"
+                          : "ACTIVE SESSION"}
                 </Text>
               )}
               <ThemeToggle compact />
@@ -979,8 +1022,8 @@ function Moxie() {
                 accessibilityRole="button"
                 accessibilityLabel={
                   currentUser
-                    ? `Manage account for ${currentUser.name}`
-                    : "Manage account and data"
+                    ? `Open settings for ${currentUser.name}`
+                    : "Open settings"
                 }
                 style={[
                   isWide && currentUser ? s.avatarWide : s.avatar,
@@ -997,7 +1040,10 @@ function Moxie() {
                       : palette.border,
                   },
                 ]}
-                onPress={() => setScreen("account")}
+                onPress={() => {
+                  void triggerHaptic("selection");
+                  setScreen("settings");
+                }}
               >
                 {currentUser ? (
                   isWide ? (
@@ -1272,6 +1318,27 @@ function Moxie() {
               </FadeSlideIn>
             )}
 
+            {/* ==================== SETTINGS ==================== */}
+            {screen === "settings" && (
+              <FadeSlideIn>
+                <SettingsScreen
+                  user={currentUser}
+                  onAuthChange={setCurrentUser}
+                  onOpenAccount={() => setScreen("account")}
+                  localDataLoaded={preferences.loaded}
+                  completedCount={preferences.completed}
+                  savedCount={preferences.saved.length}
+                  onResetLocalData={() => {
+                    preferences.clear();
+                    setMood(null);
+                    setSelection(null);
+                    setResult(null);
+                    setRefinedByUser(false);
+                  }}
+                />
+              </FadeSlideIn>
+            )}
+
             {/* ==================== ACCOUNT ==================== */}
             {screen === "account" && (
               <FadeSlideIn>
@@ -1289,6 +1356,7 @@ function Moxie() {
                     setRefinedByUser(false);
                   }}
                   onOpenCommunity={() => setTab("Community")}
+                  onOpenSettings={() => setScreen("settings")}
                 />
               </FadeSlideIn>
             )}
@@ -1444,7 +1512,7 @@ function Moxie() {
                             title={
                               mood
                                 ? "Check in again"
-                                : "Check in with a selfie"
+                                : t.checkInSelfie
                             }
                             icon="camera"
                             onPress={() => setScreen("camera")}
@@ -1457,7 +1525,7 @@ function Moxie() {
                             <Text
                               style={[s.heroLinkText, { color: palette.ink }]}
                             >
-                              Or choose your mood ↗
+                              {t.chooseMood} ↗
                             </Text>
                           </Pressable>
                         </View>
@@ -1855,6 +1923,11 @@ function Moxie() {
                   roomCode={params.room}
                   onAuthChange={setCurrentUser}
                   onOpenAccount={() => setScreen("account")}
+                  onOpenSettings={() => setScreen("settings")}
+                  onOpenActivity={(id) => {
+                    const target = activities.find((a) => a.id === id);
+                    if (target) openActivity(target);
+                  }}
                 />
               </FadeSlideIn>
             )}
@@ -1874,7 +1947,7 @@ function Moxie() {
                         isDesktop && { fontSize: 40, lineHeight: 46 },
                       ]}
                     >
-                      Small steps count.
+                      {t.smallSteps}
                     </Text>
                   </View>
                   {isWide && <ThemeToggle />}
@@ -1897,8 +1970,8 @@ function Moxie() {
                           color={palette.ink}
                           style={s.statNumber}
                         />
-                        <Text style={[s.meta, { color: palette.muted }]}>
-                          moments completed
+                        <Text style={[s.meta, { color: palette.muted, textAlign: "center" }]}>
+                          {t.momentsDone}
                         </Text>
                       </View>
                       <View
@@ -1919,9 +1992,9 @@ function Moxie() {
                           />
                         </View>
                         <Text
-                          style={[s.meta, { color: palette.anchorMuted }]}
+                          style={[s.meta, { color: palette.anchorMuted, textAlign: "center" }]}
                         >
-                          day streak
+                          {t.dayStreak}
                         </Text>
                       </View>
                     </View>
@@ -1952,11 +2025,22 @@ function Moxie() {
                         },
                       ]}
                     >
-                      <View style={s.rowBetween}>
-                        <Text style={[s.sectionTitle, { color: palette.ink }]}>
-                          Local Journal & Activity Logs
+                      <View style={[s.rowBetween, { gap: 12 }]}>
+                        <Text
+                          style={[
+                            s.sectionTitle,
+                            { color: palette.ink, flex: 1 },
+                          ]}
+                        >
+                          {t.localLogs}
                         </Text>
-                        <Icon name="lock" size={15} color={palette.muted} />
+                        <View style={s.youSectionIconWrap}>
+                          <Icon
+                            name="book-open"
+                            size={21}
+                            color={palette.accent}
+                          />
+                        </View>
                       </View>
                       {journalEntries.length === 0 && recentLogs.length === 0 ? (
                         <Text style={[s.body, { color: palette.muted }]}>
@@ -2065,13 +2149,15 @@ function Moxie() {
                             { color: palette.ink, flex: 1 },
                           ]}
                         >
-                          Need someone to talk to?
+                          {t.needSomeone}
                         </Text>
-                        <Icon
-                          name="heart"
-                          size={16}
-                          color={palette.terracotta}
-                        />
+                        <View style={[s.youSectionIconWrap, { marginTop: -2 }]}>
+                          <Icon
+                            name="heart"
+                            size={21}
+                            color={palette.terracotta}
+                          />
+                        </View>
                       </View>
                       <Text style={[s.body, { color: palette.muted }]}>
                         Moxie offers everyday self-care, not crisis support. If
@@ -2146,13 +2232,13 @@ function Moxie() {
                       ]}
                     >
                       <Text style={[s.sectionTitle, { color: palette.ink }]}>
-                        Account &amp; data
+                        {t.settings} &amp; {t.account}
                       </Text>
                       <Button
                         secondary
                         icon="settings"
-                        title="Open Account & Privacy Policy"
-                        onPress={() => setScreen("account")}
+                        title="Open Settings & Privacy"
+                        onPress={() => setScreen("settings")}
                       />
                     </View>
                   </View>
@@ -2625,6 +2711,13 @@ const s = StyleSheet.create({
     justifyContent: "space-between",
     flexWrap: "wrap",
     gap: 12,
+  },
+  youSectionIconWrap: {
+    width: 28,
+    height: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   dockWrap: {
     width: "100%",

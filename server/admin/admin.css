@@ -286,6 +286,37 @@ th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.09em; color: 
 .search-bar { display: flex; gap: 10px; margin-bottom: 12px; }
 .search-bar input { max-width: 340px; }
 
+/* Animated Shimmer Skeletons (reflecting light moving slowly) */
+@keyframes moxieGlare {
+  0% { transform: translateX(-140%) skewX(-18deg); }
+  100% { transform: translateX(260%) skewX(-18deg); }
+}
+.skel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 15px;
+  margin-bottom: 20px;
+}
+.skel {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  background: rgba(48, 61, 89, 0.42);
+  border: 1px solid rgba(152, 169, 196, 0.16);
+}
+.skel::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(220, 227, 239, 0.14), transparent);
+  animation: moxieGlare 1.55s ease-in-out infinite;
+}
+.skel.kpi-s { height: 104px; border-radius: 26px; }
+.skel.bar-s { height: 42px; border-radius: 16px; margin-bottom: 12px; }
+.skel.card-s { height: 132px; border-radius: 26px; margin-bottom: 14px; }
+.skel.row-s { height: 46px; border-radius: 14px; margin-bottom: 10px; }
+
 @media (max-width: 820px) {
   .app-shell { flex-direction: column; }
   .sidebar { width: 100%; border-right: 0; border-bottom: 1px solid rgba(152, 169, 196, 0.2); }

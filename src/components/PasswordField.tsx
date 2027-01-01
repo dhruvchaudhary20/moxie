@@ -11,6 +11,8 @@ export function PasswordField({
   placeholder = "Password",
   showChecklist = false,
   hasError = false,
+  onSubmitEditing,
+  returnKeyType = "done",
 }: {
   label?: string;
   value: string;
@@ -18,6 +20,8 @@ export function PasswordField({
   placeholder?: string;
   showChecklist?: boolean;
   hasError?: boolean;
+  onSubmitEditing?: () => void;
+  returnKeyType?: "done" | "go" | "next" | "send";
 }) {
   const { palette } = useTheme();
   const [hidden, setHidden] = useState(true);
@@ -50,6 +54,8 @@ export function PasswordField({
           autoComplete="off"
           importantForAutofill="no"
           maxLength={128}
+          returnKeyType={returnKeyType}
+          onSubmitEditing={onSubmitEditing}
           style={[s.input, { color: palette.ink }]}
         />
         <Pressable

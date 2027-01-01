@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { InboxNotification } from "../services/api";
 import { useTheme } from "../theme";
 import { Button, cardShadow, Icon } from "../ui";
@@ -20,7 +20,7 @@ export function CommunityInboxView({
   unreadCount,
   silent,
   busy,
-  onToggleSilent,
+  onOpenSettings,
   onMarkRead,
   onMarkAllRead,
   onClearAll,
@@ -30,13 +30,13 @@ export function CommunityInboxView({
   unreadCount: number;
   silent: boolean;
   busy: boolean;
-  onToggleSilent: (next: boolean) => void;
+  onOpenSettings?: () => void;
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
   onClearAll: () => void;
   onOpenNotification: (item: InboxNotification) => void;
 }) {
-  const { palette, isDark } = useTheme();
+  const { palette } = useTheme();
 
   return (
     <View style={{ gap: 14 }}>
@@ -57,7 +57,10 @@ export function CommunityInboxView({
           </View>
         </View>
 
-        <View
+        <Pressable
+          accessibilityRole="button"
+          onPress={onOpenSettings}
+          disabled={!onOpenSettings}
           style={[
             s.silentRow,
             { backgroundColor: palette.card, borderColor: palette.border },
@@ -65,27 +68,16 @@ export function CommunityInboxView({
         >
           <Icon
             name={silent ? "bell-off" : "bell"}
-            size={16}
+            size={15}
             color={silent ? palette.muted : palette.accent}
           />
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 13, fontWeight: "700", color: palette.ink }}>
-              Silent notifications
-            </Text>
-            <Text style={{ fontSize: 11.5, color: palette.muted }}>
-              {silent ? "Muted — inbox stays quiet" : "Push & banner alerts active"}
-            </Text>
-          </View>
-          <Switch
-            value={silent}
-            onValueChange={onToggleSilent}
-            thumbColor={silent ? "#FFFBF0" : isDark ? "#B4A491" : "#FAF6E6"}
-            trackColor={{
-              false: isDark ? "#3B3128" : "#D6CEB4",
-              true: palette.accent,
-            }}
-          />
-        </View>
+          <Text style={{ flex: 1, fontSize: 12, fontWeight: "600", color: palette.muted }}>
+            {silent ? "Alerts muted" : "Alerts active"} · Manage notification sound in Settings
+          </Text>
+          {onOpenSettings && (
+            <Icon name="chevron-right" size={16} color={palette.muted} />
+          )}
+        </Pressable>
 
         {notifications.length > 0 && (
           <View style={{ flexDirection: "row", gap: 8 }}>

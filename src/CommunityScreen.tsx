@@ -3,6 +3,7 @@ import {
   AppState,
   Platform,
   Pressable,
+  ScrollView,
   Share,
   StyleSheet,
   Switch,
@@ -40,10 +41,14 @@ import {
 import { clearSession, getSession } from "./services/session";
 import { CommunityInboxView } from "./components/CommunityInboxView";
 import { CommunitySkeleton, MoxieCenterSpinner } from "./components/CommunitySkeleton";
+import { CompanionChat } from "./components/CompanionChat";
+import { TypingDots } from "./components/TypingDots";
 import { AvatarView } from "./components/AvatarView";
 import { FaqSearchView } from "./components/FaqSearchView";
 import { GuideMediaCard } from "./components/GuideMediaCard";
 import { pickCircleMedia, type PickedFile } from "./components/MediaPickers";
+import { triggerHaptic } from "./services/haptics";
+import { useI18n } from "./i18n";
 import { useTheme } from "./theme";
 import {
   AmbientOrbs,
@@ -57,7 +62,7 @@ import {
   useLayout,
 } from "./ui";
 
-type Section = "circles" | "rooms" | "peers" | "inbox";
+type Section = "circles" | "rooms" | "peers" | "companion" | "inbox";
 
 const moodLabel = (mood: Mood) =>
   moods.find((item) => item.id === mood)?.label ?? mood;
@@ -84,14 +89,19 @@ export function CommunityScreen({
   roomCode: initialRoomCode,
   onAuthChange,
   onOpenAccount,
+  onOpenSettings,
+  onOpenActivity,
 }: {
   mood: Mood | null;
   invite?: string;
   roomCode?: string;
   onAuthChange?: (user: UserProfile | null) => void;
   onOpenAccount?: () => void;
+  onOpenSettings?: () => void;
+  onOpenActivity?: (activityId: string) => void;
 }) {
   const { palette, isDark } = useTheme();
+  const { t } = useI18n();
   const s = React.useMemo(() => makeStyles(palette, isDark), [palette, isDark]);
   const { isWide } = useLayout();
   const [token, setToken] = useState<string | null>(null);
@@ -160,10 +170,24 @@ export function CommunityScreen({
   const [report, setReport] = useState(false);
   const [reason, setReason] = useState("");
   const [removePromptId, setRemovePromptId] = useState<string | null>(null);
+  const [typingNames, setTypingNames] = useState<string[]>([]);
+  const lastTypingPing = useRef(0);
 
   const live = useRef(true);
   const actionLock = useRef(false);
   const refresh = () => setRevision((v) => v + 1);
+
+  const pingTyping = (scope: "connection" | "room" | "circle", targetId: string, typing: boolean) => {
+    if (!token) return;
+    const now = Date.now();
+    if (typing && now - lastTypingPing.current < 2600) return;
+    lastTypingPing.current = typing ? now : 0;
+    void api("/api/typing", {
+      method: "POST",
+      token,
+      body: { scope, targetId, typing },
+    }).catch(() => {});
+  };
 
   const inLiveFeed = Boolean(chat || activeRoom || activeCircle?.joined);
   const activeCircleId = activeCircle?.id ?? null;
@@ -266,15 +290,22 @@ export function CommunityScreen({
         }
 
         if (activeCircleId) {
-          const detail = await api<{
-            circle: CircleSummary;
-            guides: CircleGuide[];
-            messages: GroupMessage[];
-          }>(`/api/circles/${activeCircleId}`, opts);
+          const [detail, tp] = await Promise.all([
+            api<{
+              circle: CircleSummary;
+              guides: CircleGuide[];
+              messages: GroupMessage[];
+            }>(`/api/circles/${activeCircleId}`, opts),
+            api<{ typing: { id: string; name: string }[] }>(
+              `/api/typing?scope=circle&targetId=${encodeURIComponent(activeCircleId)}`,
+              opts,
+            ).catch(() => ({ typing: [] })),
+          ]);
           if (!controller.signal.aborted) {
             setActiveCircle(detail.circle);
             setCircleGuides(detail.guides);
             setCircleMessages(detail.messages);
+            setTypingNames(tp.typing.map((u) => u.name));
           }
         }
 
@@ -283,14 +314,24 @@ export function CommunityScreen({
           if (!stillIn) {
             setActiveRoom(null);
             setRoomMessages([]);
+            setTypingNames([]);
             setNotice("This room has ended or you are no longer a member.");
           } else {
             setActiveRoom(stillIn);
-            const data = await api<{ messages: GroupMessage[] }>(
-              `/api/rooms/${activeRoomId}/messages`,
-              opts,
-            );
-            if (!controller.signal.aborted) setRoomMessages(data.messages);
+            const [data, tp] = await Promise.all([
+              api<{ messages: GroupMessage[] }>(
+                `/api/rooms/${activeRoomId}/messages`,
+                opts,
+              ),
+              api<{ typing: { id: string; name: string }[] }>(
+                `/api/typing?scope=room&targetId=${encodeURIComponent(activeRoomId)}`,
+                opts,
+              ).catch(() => ({ typing: [] })),
+            ]);
+            if (!controller.signal.aborted) {
+              setRoomMessages(data.messages);
+              setTypingNames(tp.typing.map((u) => u.name));
+            }
           }
         }
 
@@ -301,15 +342,28 @@ export function CommunityScreen({
           if (!updatedConn) {
             setChat(null);
             setMessages([]);
+            setTypingNames([]);
             setNotice("This connection is no longer available.");
           } else {
             setChat(updatedConn);
-            const data = await api<{ messages: ChatMessage[] }>(
-              `/api/connections/${activeChatId}/messages`,
-              opts,
-            );
-            if (!controller.signal.aborted) setMessages(data.messages);
+            const [data, tp] = await Promise.all([
+              api<{ messages: ChatMessage[] }>(
+                `/api/connections/${activeChatId}/messages`,
+                opts,
+              ),
+              api<{ typing: { id: string; name: string }[] }>(
+                `/api/typing?scope=connection&targetId=${encodeURIComponent(activeChatId)}`,
+                opts,
+              ).catch(() => ({ typing: [] })),
+            ]);
+            if (!controller.signal.aborted) {
+              setMessages(data.messages);
+              setTypingNames(tp.typing.map((u) => u.name));
+            }
           }
+        }
+        if (!activeCircleId && !activeRoomId && !activeChatId) {
+          if (!controller.signal.aborted) setTypingNames([]);
         }
       } catch (err) {
         if (controller.signal.aborted) return;
@@ -462,10 +516,12 @@ export function CommunityScreen({
   }
 
   const switchSection = (next: Section) => {
+    void triggerHaptic("selection");
     setSection(next);
     setActiveCircle(null);
     setActiveRoom(null);
     setChat(null);
+    setTypingNames([]);
     setError("");
     setNotice("");
   };
@@ -588,13 +644,19 @@ export function CommunityScreen({
           </View>
 
           {!activeCircle && !activeRoom && !chat && (
-            <View style={s.segments}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={s.segmentsScroll}
+              style={s.segmentsOuter}
+            >
               {(
                 [
-                  { id: "circles", label: "Circles" },
-                  { id: "rooms", label: "Rooms" },
-                  { id: "peers", label: "Peers" },
-                  { id: "inbox", label: unreadCount > 0 ? `Inbox (${unreadCount})` : "Inbox" },
+                  { id: "circles", label: t.circles },
+                  { id: "rooms", label: t.rooms },
+                  { id: "peers", label: t.peers },
+                  { id: "companion", label: t.companion },
+                  { id: "inbox", label: unreadCount > 0 ? `${t.inbox} (${unreadCount})` : t.inbox },
                 ] as const
               ).map((tab) => {
                 const active = section === tab.id;
@@ -605,7 +667,7 @@ export function CommunityScreen({
                     accessibilityState={{ selected: active }}
                     onPress={() => switchSection(tab.id)}
                     style={[
-                      s.segment,
+                      s.segmentPill,
                       active && { backgroundColor: palette.accent },
                     ]}
                   >
@@ -621,7 +683,25 @@ export function CommunityScreen({
                   </Pressable>
                 );
               })}
-            </View>
+            </ScrollView>
+          )}
+
+          {/* ================= COMPANION AI ================= */}
+          {section === "companion" && (
+            <CompanionChat
+              token={token!}
+              mood={mood}
+              onOpenCircles={() => {
+                setCircleSubTab("browse");
+                switchSection("circles");
+              }}
+              onOpenFaq={() => {
+                setCircleSubTab("faq");
+                switchSection("circles");
+              }}
+              onOpenRooms={() => switchSection("rooms")}
+              onOpenActivity={onOpenActivity}
+            />
           )}
 
           {/* ================= INBOX ================= */}
@@ -631,17 +711,7 @@ export function CommunityScreen({
               unreadCount={unreadCount}
               silent={profile.notificationsSilent}
               busy={busy}
-              onToggleSilent={(next) =>
-                void act(async () => {
-                  const updated = await request<UserProfile>(
-                    "/api/me",
-                    { notificationsSilent: next },
-                    "PATCH",
-                  );
-                  setProfile(updated);
-                  onAuthChange?.(updated);
-                })
-              }
+              onOpenSettings={onOpenSettings}
               onMarkRead={(id) =>
                 void act(async () => {
                   await request("/api/notifications/read", { id });
@@ -1195,13 +1265,21 @@ export function CommunityScreen({
                   <Text style={s.bubbleText}>{m.body}</Text>
                 </View>
               ))}
+              {typingNames.length > 0 && (
+                <TypingDots
+                  label={`${typingNames.slice(0, 2).join(", ")} typing…`}
+                />
+              )}
               <TextInput
                 multiline
                 maxLength={1000}
                 placeholder="Write a message to this Circle…"
                 placeholderTextColor={palette.muted}
                 value={circleDraft}
-                onChangeText={setCircleDraft}
+                onChangeText={(txt) => {
+                  setCircleDraft(txt);
+                  pingTyping("circle", activeCircle.id, txt.trim().length > 0);
+                }}
                 style={[s.input, { minHeight: 72 }]}
               />
               <Button
@@ -1209,9 +1287,11 @@ export function CommunityScreen({
                 disabled={busy || !circleDraft.trim()}
                 onPress={() =>
                   void act(async () => {
+                    void triggerHaptic("light");
                     await request(`/api/circles/${activeCircle.id}/messages`, {
                       body: circleDraft,
                     });
+                    pingTyping("circle", activeCircle.id, false);
                     setCircleDraft("");
                   })
                 }
@@ -1498,13 +1578,21 @@ export function CommunityScreen({
                   <Text style={s.bubbleText}>{m.body}</Text>
                 </View>
               ))}
+              {typingNames.length > 0 && (
+                <TypingDots
+                  label={`${typingNames.slice(0, 2).join(", ")} typing…`}
+                />
+              )}
               <TextInput
                 multiline
                 maxLength={1000}
                 placeholder="Write a message to this room…"
                 placeholderTextColor={palette.muted}
                 value={roomDraft}
-                onChangeText={setRoomDraft}
+                onChangeText={(txt) => {
+                  setRoomDraft(txt);
+                  pingTyping("room", activeRoom.id, txt.trim().length > 0);
+                }}
                 style={[s.input, { minHeight: 72 }]}
               />
               <Button
@@ -1512,9 +1600,11 @@ export function CommunityScreen({
                 disabled={busy || !roomDraft.trim()}
                 onPress={() =>
                   void act(async () => {
+                    void triggerHaptic("light");
                     await request(`/api/rooms/${activeRoom.id}/messages`, {
                       body: roomDraft,
                     });
+                    pingTyping("room", activeRoom.id, false);
                     setRoomDraft("");
                   })
                 }
@@ -1869,13 +1959,19 @@ export function CommunityScreen({
                     </View>
                   );
                 })}
+                {typingNames.length > 0 && (
+                  <TypingDots label={`${typingNames[0]} is typing…`} />
+                )}
                 <TextInput
                   multiline
                   maxLength={1000}
                   placeholder="Write a message…"
                   placeholderTextColor={palette.muted}
                   value={draft}
-                  onChangeText={setDraft}
+                  onChangeText={(txt) => {
+                    setDraft(txt);
+                    pingTyping("connection", chat.id, txt.trim().length > 0);
+                  }}
                   editable={!busy}
                   style={[s.input, { minHeight: 76 }]}
                 />
@@ -1884,6 +1980,7 @@ export function CommunityScreen({
                   disabled={busy || !draft.trim()}
                   onPress={() =>
                     void act(async () => {
+                      void triggerHaptic("light");
                       const body = canEncryptWithPeer
                         ? encryptPeerMessage(
                             draft,
@@ -1895,6 +1992,7 @@ export function CommunityScreen({
                         body,
                         encrypted: canEncryptWithPeer,
                       });
+                      pingTyping("connection", chat.id, false);
                       setDraft("");
                     })
                   }
@@ -2023,6 +2121,28 @@ function makeStyles(
       color: colors.ink,
     },
     switchRow: { flexDirection: "row", gap: 10, alignItems: "center" },
+    segmentsOuter: {
+      backgroundColor: colors.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 14,
+      flexGrow: 0,
+    },
+    segmentsScroll: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      padding: 4,
+      flexGrow: 1,
+    },
+    segmentPill: {
+      flexGrow: 1,
+      paddingVertical: 9,
+      paddingHorizontal: 13,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+    },
     segments: {
       flexDirection: "row",
       gap: 4,

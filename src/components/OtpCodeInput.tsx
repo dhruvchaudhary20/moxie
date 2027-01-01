@@ -8,10 +8,10 @@ import {
   TextInput,
   View,
 } from "react-native";
-import Svg, { Circle } from "react-native-svg";
+import Svg, { Rect } from "react-native-svg";
 import { useTheme } from "../theme";
 
-// Crisp 5x7 LED dot-matrix bitmaps for digits 0-9 (matches reference style).
+// Crisp 5x7 square-pixel LED dot-matrix digits (dim grid visible in digit slots)
 const MATRIX_DIGITS: Record<string, string[]> = {
   "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
   "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
@@ -23,15 +23,39 @@ const MATRIX_DIGITS: Record<string, string[]> = {
   "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
   "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
   "9": ["01110", "10001", "10001", "01111", "00001", "00010", "01100"],
-  "✓": ["00000", "00001", "00010", "10100", "01000", "00000", "00000"],
-  "✕": ["10001", "01010", "00100", "00100", "01010", "10001", "00000"],
 };
 
-function DotMatrixGlyph({
+// Larger 9x9 crisp square-dot Tick & Cross — NO background off-grid!
+const MATRIX_BIG_GLYPH: Record<"tick" | "cross", string[]> = {
+  tick: [
+    "000000000",
+    "000000010",
+    "000000111",
+    "000001110",
+    "010011100",
+    "111111000",
+    "011110000",
+    "001100000",
+    "000000000",
+  ],
+  cross: [
+    "110000011",
+    "111000111",
+    "011101110",
+    "001111100",
+    "000111000",
+    "001111100",
+    "011101110",
+    "111000111",
+    "110000011",
+  ],
+};
+
+function DotMatrixDigit({
   char,
   activeColor,
   offColor,
-  size = 34,
+  size = 28,
 }: {
   char: string;
   activeColor: string;
@@ -41,21 +65,25 @@ function DotMatrixGlyph({
   const rows = MATRIX_DIGITS[char];
   const cols = 5;
   const rowCount = 7;
-  const cellW = size / cols;
-  const h = cellW * rowCount;
-  const r = cellW * 0.36;
+  const cell = size / cols;
+  const h = cell * rowCount;
+  const sq = cell * 0.72;
+  const offSq = cell * 0.54;
 
   return (
     <Svg width={size} height={h} viewBox={`0 0 ${size} ${h}`}>
       {Array.from({ length: rowCount }, (_, ry) =>
         Array.from({ length: cols }, (_, cx) => {
           const lit = rows ? rows[ry][cx] === "1" : false;
+          const dim = lit ? sq : offSq;
           return (
-            <Circle
+            <Rect
               key={`${ry}-${cx}`}
-              cx={cx * cellW + cellW / 2}
-              cy={ry * cellW + cellW / 2}
-              r={lit ? r : r * 0.72}
+              x={cx * cell + (cell - dim) / 2}
+              y={ry * cell + (cell - dim) / 2}
+              width={dim}
+              height={dim}
+              rx={1.1}
               fill={lit ? activeColor : offColor}
             />
           );
@@ -65,22 +93,63 @@ function DotMatrixGlyph({
   );
 }
 
+function DotMatrixStatusGlyph({
+  kind,
+  color,
+  size = 58,
+}: {
+  kind: "tick" | "cross";
+  color: string;
+  size?: number;
+}) {
+  const rows = MATRIX_BIG_GLYPH[kind];
+  const n = 9;
+  const cell = size / n;
+  const sq = cell * 0.76;
+
+  return (
+    <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+      {rows.map((row, ry) =>
+        row.split("").map((ch, cx) =>
+          ch === "1" ? (
+            <Rect
+              key={`${ry}-${cx}`}
+              x={cx * cell + (cell - sq) / 2}
+              y={ry * cell + (cell - sq) / 2}
+              width={sq}
+              height={sq}
+              rx={1.3}
+              fill={color}
+            />
+          ) : null,
+        ),
+      )}
+    </Svg>
+  );
+}
+
 /**
- * 6-slot LED Dot-Matrix OTP Input:
- * - Lit dots glow in the theme accent while typing.
- * - On success/error: flashes green/red briefly, then collapses all 6 slots
- *   together into a crisp dot-matrix ✓ Tick or ✕ Cross!
+ * Square LED Dot-Matrix 6-digit OTP input:
+ * - Lit dots glow in theme accent while typing; recessed grid visible in slots.
+ * - On result: flashes green/red briefly, merges all 6 slots into a large
+ *   border-framed dotted ✓ Tick or ✕ Cross (NO background grid behind ✓/✕).
+ * - On wrong code: auto-returns cleanly to editable OTP boxes after ~1.1s!
+ * - Pressing Enter submits cleanly.
  */
 export function OtpCodeInput({
   value,
   onChange,
   length = 6,
   status = "idle",
+  onSubmit,
+  onAutoReset,
 }: {
   value: string;
   onChange: (next: string) => void;
   length?: number;
   status?: "idle" | "error" | "success";
+  onSubmit?: () => void;
+  onAutoReset?: () => void;
 }) {
   const { palette, isDark } = useTheme();
   const inputRef = useRef<React.ElementRef<typeof TextInput>>(null);
@@ -115,16 +184,15 @@ export function OtpCodeInput({
       return;
     }
 
-    // Step 1: hold red/green flash briefly (320ms), then merge slots into ✓/✕
-    const t = setTimeout(() => {
+    const mergeTimer = setTimeout(() => {
       Animated.timing(mergeAnim, {
         toValue: 1,
-        duration: 300,
+        duration: 280,
         easing: Easing.inOut(Easing.cubic),
         useNativeDriver: true,
       }).start(() => {
         setMergedStatus(status);
-        badgeScale.setValue(0.35);
+        badgeScale.setValue(0.3);
         Animated.spring(badgeScale, {
           toValue: 1,
           damping: 10,
@@ -132,21 +200,33 @@ export function OtpCodeInput({
           useNativeDriver: true,
         }).start();
       });
-    }, 320);
+    }, 280);
 
+    let resetTimer: ReturnType<typeof setTimeout> | undefined;
     if (status === "error") {
       shakeX.setValue(0);
       Animated.sequence([
-        Animated.timing(shakeX, { toValue: 8, duration: 50, useNativeDriver: true }),
-        Animated.timing(shakeX, { toValue: -8, duration: 50, useNativeDriver: true }),
-        Animated.timing(shakeX, { toValue: 5, duration: 45, useNativeDriver: true }),
-        Animated.timing(shakeX, { toValue: -5, duration: 45, useNativeDriver: true }),
+        Animated.timing(shakeX, { toValue: 8, duration: 48, useNativeDriver: true }),
+        Animated.timing(shakeX, { toValue: -8, duration: 48, useNativeDriver: true }),
+        Animated.timing(shakeX, { toValue: 5, duration: 42, useNativeDriver: true }),
+        Animated.timing(shakeX, { toValue: -5, duration: 42, useNativeDriver: true }),
         Animated.spring(shakeX, { toValue: 0, damping: 16, stiffness: 320, useNativeDriver: true }),
       ]).start();
+
+      // Auto-return to OTP boxes shortly after flashing the error cross
+      resetTimer = setTimeout(() => {
+        setMergedStatus(null);
+        mergeAnim.setValue(0);
+        onAutoReset?.();
+        inputRef.current?.focus();
+      }, 1350);
     }
 
-    return () => clearTimeout(t);
-  }, [status, mergeAnim, badgeScale, shakeX]);
+    return () => {
+      clearTimeout(mergeTimer);
+      if (resetTimer) clearTimeout(resetTimer);
+    };
+  }, [status, mergeAnim, badgeScale, shakeX, onAutoReset]);
 
   const clean = value.replace(/\D/g, "").slice(0, length);
   const dotActive =
@@ -157,7 +237,7 @@ export function OtpCodeInput({
         : isDark
           ? "#E4886A"
           : palette.accent;
-  const dotOff = isDark ? "rgba(243,234,219,0.12)" : "rgba(78,58,45,0.13)";
+  const dotOff = isDark ? "rgba(243,234,219,0.12)" : "rgba(78,58,45,0.12)";
   const slotBg =
     status === "success"
       ? isDark
@@ -177,14 +257,7 @@ export function OtpCodeInput({
   return (
     <View style={{ gap: 8, alignItems: "center", width: "100%" }}>
       {showMerged ? (
-        <Pressable
-          onPress={() => {
-            setMergedStatus(null);
-            mergeAnim.setValue(0);
-            inputRef.current?.focus();
-          }}
-          style={{ alignItems: "center", gap: 8, paddingVertical: 6 }}
-        >
+        <View style={{ alignItems: "center", gap: 8, paddingVertical: 4 }}>
           <Animated.View
             style={[
               s.mergedBadge,
@@ -195,17 +268,16 @@ export function OtpCodeInput({
               },
             ]}
           >
-            <DotMatrixGlyph
-              char={status === "success" ? "✓" : "✕"}
-              activeColor={dotActive}
-              offColor={dotOff}
-              size={38}
+            <DotMatrixStatusGlyph
+              kind={status === "success" ? "tick" : "cross"}
+              color={dotActive}
+              size={58}
             />
           </Animated.View>
           <Text style={{ fontSize: 12.5, fontWeight: "700", color: dotActive }}>
-            {status === "success" ? "Verified" : "Incorrect code — tap to retry"}
+            {status === "success" ? "Verified" : "Incorrect code"}
           </Text>
-        </Pressable>
+        </View>
       ) : (
         <Pressable
           onPress={() => inputRef.current?.focus()}
@@ -228,16 +300,14 @@ export function OtpCodeInput({
               });
               const slotOpacity = mergeAnim.interpolate({
                 inputRange: [0, 0.85, 1],
-                outputRange: [1, 0.4, 0],
+                outputRange: [1, 0.35, 0],
               });
               const borderColor =
                 status !== "idle"
                   ? dotActive
                   : isActive
                     ? dotActive
-                    : digit
-                      ? palette.border
-                      : palette.border;
+                    : palette.border;
               return (
                 <Animated.View
                   key={idx}
@@ -252,7 +322,7 @@ export function OtpCodeInput({
                     },
                   ]}
                 >
-                  <DotMatrixGlyph
+                  <DotMatrixDigit
                     char={digit}
                     activeColor={dotActive}
                     offColor={dotOff}
@@ -272,6 +342,10 @@ export function OtpCodeInput({
           onChange(next.replace(/\D/g, "").slice(0, length))
         }
         keyboardType="number-pad"
+        returnKeyType="done"
+        onSubmitEditing={() => {
+          if (clean.length === length) onSubmit?.();
+        }}
         maxLength={length}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
@@ -291,14 +365,14 @@ const s = StyleSheet.create({
   box: {
     flex: 1,
     height: 60,
-    borderRadius: 15,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
   },
   mergedBadge: {
-    width: 72,
-    height: 72,
-    borderRadius: 22,
+    width: 90,
+    height: 90,
+    borderRadius: 26,
     borderWidth: 2,
     alignItems: "center",
     justifyContent: "center",
