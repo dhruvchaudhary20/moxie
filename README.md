@@ -2,6 +2,19 @@
 
 Grounded everyday wellness with private, on-device expression checks, guided micro-activities, local check-in streaks & micro-journaling, Spotify suggestions, Expert-Led Circles, and Multi-User Mood Rooms.
 
+## Download for Android (v1.0.1)
+
+- **Latest release page:** https://github.com/dhruvchaudhary20/moxie/releases/latest
+- **Direct APK download (`v1.0.1`, ~115 MB, Android 7.0+):** https://github.com/dhruvchaudhary20/moxie/releases/download/v1.0.1/Moxie-v1.0.1.apk
+
+### Install notes
+- Allow **Install unknown apps** once if prompted by Android.
+- On your first Walk activity, allow **Physical activity** so on-device step tracking activates right away.
+- All selfie expression checks, journals, and activity logs stay strictly on your device.
+- Optional Community features (Circles, Mood Rooms, and 1-on-1 Peers) connect to the live Moxie backend (`https://moxie-api-otep.onrender.com`). Because it runs on a free tier, the very first request after idle time can take ~30–50 seconds to wake up.
+
+## Local Development
+
 Use Node.js 22.17 or later with npm.
 
 1. Run `npm ci` (or `npm install` after updating dependencies).
