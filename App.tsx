@@ -2128,8 +2128,13 @@ function Moxie() {
                         },
                       ]}
                     >
-                      <View style={s.rowBetween}>
-                        <Text style={[s.sectionTitle, { color: palette.ink }]}>
+                      <View style={[s.rowBetween, { gap: 12 }]}>
+                        <Text
+                          style={[
+                            s.sectionTitle,
+                            { color: palette.ink, flex: 1 },
+                          ]}
+                        >
                           Need someone to talk to?
                         </Text>
                         <Icon

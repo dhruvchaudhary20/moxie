@@ -270,10 +270,10 @@ export function StretchActivity({ onFinish }: ActivityViewProps) {
               style={[
                 s.holdBtn,
                 {
-                  backgroundColor: palette.card,
+                  backgroundColor:
+                    remaining > 0 ? palette.surface : palette.card,
                   borderColor:
                     remaining === 0 ? palette.accent : palette.border,
-                  opacity: remaining > 0 ? 0.45 : 1,
                 },
               ]}
             >
@@ -294,7 +294,11 @@ export function StretchActivity({ onFinish }: ActivityViewProps) {
                 style={{
                   fontSize: 13,
                   fontWeight: "700",
-                  color: holdActive ? "#FFFBF0" : palette.ink,
+                  color: holdActive
+                    ? "#FFFBF0"
+                    : remaining > 0
+                      ? palette.muted
+                      : palette.ink,
                 }}
               >
                 {remaining > 0

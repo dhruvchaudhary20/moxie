@@ -424,6 +424,12 @@ export function Button({
     borderColor = isDark ? "#5E322B" : "#E0B6AE";
   }
 
+  if (disabled) {
+    bg = isDark ? "#2A241E" : "#E5DEC8";
+    fg = isDark ? "#A99B89" : "#6F6254";
+    borderColor = isDark ? "#40362C" : "#CFC6AA";
+  }
+
   return (
     <Animated.View style={{ transform: [{ scale }] }}>
       <Pressable
@@ -447,7 +453,6 @@ export function Button({
                 : borderColor,
           },
           hovered && !disabled && !borderColor && { opacity: 0.92 },
-          disabled && { opacity: 0.42 },
           pressed && { opacity: 0.85 },
         ]}
       >

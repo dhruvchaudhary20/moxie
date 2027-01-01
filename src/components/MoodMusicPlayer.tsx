@@ -40,7 +40,6 @@ export function MoodMusicPlayer({
   const [playing, setPlaying] = useState(false);
   const [shuffle, setShuffle] = useState(false);
   const [loopMode, setLoopMode] = useState<LoopMode>("all");
-  const [volume, setVolume] = useState(0.5);
   const [elapsed, setElapsed] = useState(0);
   const [notice, setNotice] = useState("");
 
@@ -76,12 +75,12 @@ export function MoodMusicPlayer({
         return;
       }
       soundEngine.stopNoise();
-      const ok = soundEngine.startTrack(track, volume);
+      const ok = soundEngine.startTrack(track, 0.78);
       setPlaying(ok);
       setNotice(ok ? "" : "Browser audio is blocked until you tap play.");
       if (ok) onPlaybackStart?.(track.title);
     },
-    [mood, volume, onPlaybackStart],
+    [mood, onPlaybackStart],
   );
 
   const handleNext = useCallback(() => {
@@ -138,12 +137,6 @@ export function MoodMusicPlayer({
     } else {
       startTrackAt(playlistIdx, trackIdx);
     }
-  };
-
-  const adjustVolume = (delta: number) => {
-    const next = Math.max(0.05, Math.min(1, Number((volume + delta).toFixed(2))));
-    setVolume(next);
-    soundEngine.setMusicVolume(next);
   };
 
   const openSpotify = async () => {
@@ -353,35 +346,6 @@ export function MoodMusicPlayer({
               <Text style={[s.oneBadge, { color: palette.accent }]}>1</Text>
             )}
           </Pressable>
-
-          {!compact && (
-            <View style={s.volWrap}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Lower volume"
-                onPress={() => adjustVolume(-0.15)}
-                style={s.volBtn}
-              >
-                <Icon name="volume-1" size={14} color={palette.muted} />
-              </Pressable>
-              <View style={[s.volTrack, { backgroundColor: palette.border }]}>
-                <View
-                  style={[
-                    s.volFill,
-                    { width: `${volume * 100}%`, backgroundColor: accentColor },
-                  ]}
-                />
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Raise volume"
-                onPress={() => adjustVolume(0.15)}
-                style={s.volBtn}
-              >
-                <Icon name="volume-2" size={14} color={palette.muted} />
-              </Pressable>
-            </View>
-          )}
         </View>
       </View>
 
@@ -505,15 +469,6 @@ const s = StyleSheet.create({
     fontSize: 8,
     fontWeight: "800",
   },
-  volWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    marginLeft: 6,
-  },
-  volBtn: { padding: 4 },
-  volTrack: { width: 48, height: 4, borderRadius: 2, overflow: "hidden" },
-  volFill: { height: 4, borderRadius: 2 },
   trackRow: {
     flexDirection: "row",
     alignItems: "center",

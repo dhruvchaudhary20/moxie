@@ -680,7 +680,17 @@ export function CommunityScreen({
                   accessibilityLabel="Agree to Moxie community storage"
                   value={consent}
                   onValueChange={setConsent}
-                  trackColor={{ false: colors.border, true: colors.accent }}
+                  thumbColor={
+                    consent
+                      ? "#FFFBF0"
+                      : palette.mode === "dark"
+                        ? "#B4A491"
+                        : "#FAF6E6"
+                  }
+                  trackColor={{
+                    false: palette.mode === "dark" ? "#3B3128" : "#D6CEB4",
+                    true: palette.accent,
+                  }}
                 />
                 <Text style={[s.small, { flex: 1 }]}>
                   I agree to store my account, Circles, rooms, and messages on
@@ -1168,9 +1178,17 @@ export function CommunityScreen({
                           accessibilityLabel="Pin Guidance Card"
                           value={guidePinned}
                           onValueChange={setGuidePinned}
+                          thumbColor={
+                            guidePinned
+                              ? "#FFFBF0"
+                              : palette.mode === "dark"
+                                ? "#B4A491"
+                                : "#FAF6E6"
+                          }
                           trackColor={{
-                            false: colors.border,
-                            true: colors.accent,
+                            false:
+                              palette.mode === "dark" ? "#3B3128" : "#D6CEB4",
+                            true: palette.accent,
                           }}
                         />
                         <Text style={[s.small, { flex: 1 }]}>
@@ -1435,9 +1453,17 @@ export function CommunityScreen({
                         accessibilityLabel="Private room"
                         value={customRoomPrivate}
                         onValueChange={setCustomRoomPrivate}
+                        thumbColor={
+                          customRoomPrivate
+                            ? "#FFFBF0"
+                            : palette.mode === "dark"
+                              ? "#B4A491"
+                              : "#FAF6E6"
+                        }
                         trackColor={{
-                          false: colors.border,
-                          true: colors.accent,
+                          false:
+                            palette.mode === "dark" ? "#3B3128" : "#D6CEB4",
+                          true: palette.accent,
                         }}
                       />
                       <Text style={[s.small, { flex: 1 }]}>

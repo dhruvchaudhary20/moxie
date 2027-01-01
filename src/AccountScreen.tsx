@@ -453,10 +453,17 @@ export function AccountScreen({
                   >
                     {r.label}
                   </Text>
+                  {r.id === "specialist" && <GuideBadge />}
                 </Pressable>
               );
             })}
           </View>
+          {role === "specialist" && (
+            <Text style={{ fontSize: 12, color: palette.muted, lineHeight: 17 }}>
+              Guides use every regular feature (Rooms, Peers, Circles) plus
+              exclusive ability to create Circles and post pinned Guidance Cards.
+            </Text>
+          )}
           <TextInput
             accessibilityLabel="Display name"
             placeholder="Display name"
@@ -492,31 +499,50 @@ export function AccountScreen({
         </>
       )}
 
-      <TextInput
-        accessibilityLabel="Email"
-        placeholder="Email address"
-        placeholderTextColor={palette.muted}
-        value={email}
-        onChangeText={setEmail}
-        autoCapitalize="none"
-        keyboardType="email-address"
+      <View
         style={[
-          inputStyle,
-          error ? { borderColor: palette.error } : undefined,
+          s.inputWrap,
+          {
+            backgroundColor: palette.surface,
+            borderColor: error ? palette.error : palette.border,
+          },
         ]}
-      />
-      <TextInput
-        accessibilityLabel="Password"
-        placeholder="Password (8+ characters)"
-        placeholderTextColor={palette.muted}
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry
+      >
+        <TextInput
+          accessibilityLabel="Email"
+          placeholder="Email address"
+          placeholderTextColor={palette.muted}
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="off"
+          importantForAutofill="no"
+          keyboardType="email-address"
+          style={[s.inputInner, { color: palette.ink }]}
+        />
+      </View>
+      <View
         style={[
-          inputStyle,
-          error ? { borderColor: palette.error } : undefined,
+          s.inputWrap,
+          {
+            backgroundColor: palette.surface,
+            borderColor: error ? palette.error : palette.border,
+          },
         ]}
-      />
+      >
+        <TextInput
+          accessibilityLabel="Password"
+          placeholder="Password (8+ characters)"
+          placeholderTextColor={palette.muted}
+          value={password}
+          onChangeText={setPassword}
+          autoComplete="off"
+          importantForAutofill="no"
+          secureTextEntry
+          style={[s.inputInner, { color: palette.ink }]}
+        />
+      </View>
 
       {authMode === "register" && (
         <View style={s.consentRow}>
@@ -524,11 +550,15 @@ export function AccountScreen({
             accessibilityLabel="Agree to Moxie community storage"
             value={consent}
             onValueChange={setConsent}
-            trackColor={{ false: palette.border, true: palette.accent }}
+            thumbColor={consent ? "#FFFBF0" : isDark ? "#B4A491" : "#FAF6E6"}
+            trackColor={{
+              false: isDark ? "#3B3128" : "#D6CEB4",
+              true: palette.accent,
+            }}
           />
           <Text style={{ flex: 1, fontSize: 12, color: palette.muted, lineHeight: 17 }}>
             I agree to store my account email, hashed password, and Community
-            activity on the self-hosted Moxie server.
+            activity on the Moxie server (Turso + Render).
           </Text>
         </View>
       )}
@@ -750,12 +780,26 @@ const s = StyleSheet.create({
   },
   roleWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   rolePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 999,
     borderWidth: 1,
   },
   label: { fontSize: 12, fontWeight: "700" },
+  inputWrap: {
+    borderWidth: 1,
+    borderRadius: 14,
+    overflow: "hidden",
+  },
+  inputInner: {
+    backgroundColor: "transparent",
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    fontSize: 14,
+  },
   input: {
     borderWidth: 1,
     borderRadius: 14,

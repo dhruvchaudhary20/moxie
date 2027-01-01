@@ -69,7 +69,6 @@ export function AmbientNoisePlayer({
   const [selected, setSelected] = useState<NoiseId>(defaultNoise);
   const [playing, setPlaying] = useState(false);
   const [loopMode, setLoopMode] = useState(true);
-  const [volume, setVolume] = useState(0.35);
   const [notice, setNotice] = useState("");
   const [remainingSec, setRemainingSec] = useState<number | null>(null);
 
@@ -113,7 +112,7 @@ export function AmbientNoisePlayer({
       return;
     }
     soundEngine.stopTrack();
-    const ok = soundEngine.startNoise(id, volume);
+    const ok = soundEngine.startNoise(id, 0.55);
     setPlaying(ok);
     setRemainingSec(loopMode ? null : 300);
     setNotice(ok ? "" : "Audio could not start in this browser.");
@@ -127,12 +126,6 @@ export function AmbientNoisePlayer({
     } else {
       startOrSelect(selected);
     }
-  };
-
-  const adjustVolume = (delta: number) => {
-    const next = Math.max(0.05, Math.min(1, Number((volume + delta).toFixed(2))));
-    setVolume(next);
-    soundEngine.setNoiseVolume(next);
   };
 
   return (
@@ -220,7 +213,7 @@ export function AmbientNoisePlayer({
         </Text>
       )}
 
-      {/* Playback Controls: Play/Pause, Loop (infinite vs 5m), Volume (NO prev/next, NO speed) */}
+      {/* Playback Controls: Play/Pause, Loop (infinite vs 5m) — device buttons handle volume */}
       <View style={s.controls}>
         <Pressable
           accessibilityRole="button"
@@ -268,39 +261,6 @@ export function AmbientNoisePlayer({
                 : "5m timer"}
           </Text>
         </Pressable>
-
-        <View style={s.volRow}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Decrease noise volume"
-            onPress={() => adjustVolume(-0.15)}
-            style={[
-              s.volBtn,
-              { backgroundColor: palette.surface, borderColor: palette.border },
-            ]}
-          >
-            <Icon name="minus" size={13} color={palette.ink} />
-          </Pressable>
-          <View style={[s.volTrack, { backgroundColor: palette.border }]}>
-            <View
-              style={[
-                s.volFill,
-                { width: `${volume * 100}%`, backgroundColor: current.hex },
-              ]}
-            />
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Increase noise volume"
-            onPress={() => adjustVolume(0.15)}
-            style={[
-              s.volBtn,
-              { backgroundColor: palette.surface, borderColor: palette.border },
-            ]}
-          >
-            <Icon name="plus" size={13} color={palette.ink} />
-          </Pressable>
-        </View>
       </View>
 
       {!!notice && (
@@ -380,20 +340,4 @@ const s = StyleSheet.create({
     borderRadius: 999,
     borderWidth: 1,
   },
-  volRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginLeft: "auto",
-  },
-  volBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  volTrack: { width: 52, height: 5, borderRadius: 3, overflow: "hidden" },
-  volFill: { height: 5, borderRadius: 3 },
 });
