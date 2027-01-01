@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/admin/admin.css" />
   </head>
   <body>
+    <!-- Login View -->
     <div id="login-view" class="login-wrap">
       <div class="login-card">
         <div class="brand-row">
@@ -19,19 +20,50 @@
         </div>
         <div id="login-status-banner" class="banner hidden"></div>
         <form id="login-form" autocomplete="off">
-          <label for="admin-email">Admin ID (Email)</label>
-          <input id="admin-email" type="email" required placeholder="admin@yourdomain.com" />
+          <label for="admin-username">Admin Username</label>
+          <input id="admin-username" type="text" required placeholder="ADMIN_USER or your username" />
           <label for="admin-pass">Admin Password</label>
           <input id="admin-pass" type="password" required placeholder="••••••••••••" />
           <button id="login-btn" type="submit" class="btn primary full">Sign in to Admin</button>
         </form>
         <p class="tiny muted">
-          All account modifications, Guide approvals, and chat clears require double confirmation
-          plus live Admin ID &amp; password re-verification. Every action is recorded in the audit log.
+          First-time login uses <code>ADMIN_USER</code> / <code>ADMIN_PASS</code>. You will immediately create
+          your real admin account (with email &amp; mobile verification), after which the default account is removed.
         </p>
       </div>
     </div>
 
+    <!-- Mandatory First-Time Real Admin Creation View -->
+    <div id="setup-view" class="login-wrap hidden">
+      <div class="login-card">
+        <div class="brand-row">
+          <img src="/admin/logo.png" alt="Moxie" class="brand-logo" />
+          <div>
+            <h1>First-Time Setup</h1>
+            <p class="muted">Replace default ADMIN_USER</p>
+          </div>
+        </div>
+        <div class="banner warn">
+          For security, create your personal Admin account now. Once saved, the default
+          <strong>ADMIN_USER / ADMIN_PASS</strong> credentials are permanently removed.
+        </div>
+        <div id="setup-error" class="banner err hidden"></div>
+        <form id="setup-form" autocomplete="off">
+          <label for="setup-username">New Admin Username</label>
+          <input id="setup-username" type="text" required placeholder="e.g., dhruv_admin" />
+          <label for="setup-email">Admin Email (for verification)</label>
+          <input id="setup-email" type="email" required placeholder="you@domain.com" />
+          <label for="setup-phone">Admin Mobile Number (with country code)</label>
+          <input id="setup-phone" type="text" required placeholder="+919876543210" />
+          <label for="setup-pass">Strong Password (8+ chars, upper, lower, number, symbol)</label>
+          <input id="setup-pass" type="password" required placeholder="••••••••••••" />
+          <button id="setup-btn" type="submit" class="btn primary full">Create Admin &amp; Retire Default</button>
+        </form>
+        <button id="setup-logout" class="btn subtle full">Sign out</button>
+      </div>
+    </div>
+
+    <!-- Main Dashboard -->
     <div id="app-view" class="app-shell hidden">
       <aside class="sidebar">
         <div class="brand-row">
@@ -47,6 +79,7 @@
           <button data-tab="users" class="nav-btn">Accounts</button>
           <button data-tab="chats" class="nav-btn">Chats &amp; Clear</button>
           <button data-tab="tickets" class="nav-btn">Support Tickets <span id="badge-tickets" class="pill-count hidden">0</span></button>
+          <button data-tab="admins" class="nav-btn">Admins</button>
           <button data-tab="db" class="nav-btn">Database</button>
         </nav>
         <div class="sidebar-footer">
@@ -85,8 +118,8 @@
         <form id="confirm-step-2" class="hidden" autocomplete="off">
           <label for="confirm-phrase">Type <strong>CONFIRM</strong> to proceed</label>
           <input id="confirm-phrase" type="text" placeholder="CONFIRM" required />
-          <label for="reauth-email">Re-enter Admin ID (Email)</label>
-          <input id="reauth-email" type="email" required />
+          <label for="reauth-user">Re-enter Admin Username (or Email)</label>
+          <input id="reauth-user" type="text" required />
           <label for="reauth-pass">Re-enter Admin Password</label>
           <input id="reauth-pass" type="password" required />
           <div id="confirm-error" class="banner err hidden"></div>

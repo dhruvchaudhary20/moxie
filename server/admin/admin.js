@@ -2,6 +2,7 @@
   const STORE_KEY = "moxie.admin.token";
   let token = sessionStorage.getItem(STORE_KEY) || "";
   let currentTab = "overview";
+  let activeAdmin = null;
   let pendingAction = null;
 
   const $ = (id) => document.getElementById(id);
@@ -26,7 +27,7 @@
     const el = $("global-toast");
     el.textContent = msg;
     el.className = isErr ? "toast err" : "toast";
-    setTimeout(() => el.classList.add("hidden"), 4500);
+    setTimeout(() => el.classList.add("hidden"), 5000);
   }
 
   async function api(path, options = {}) {
@@ -50,17 +51,25 @@
 
   function showLogin() {
     $("app-view").classList.add("hidden");
+    $("setup-view").classList.add("hidden");
     $("login-view").classList.remove("hidden");
   }
 
-  function showApp(email) {
+  function showSetup() {
     $("login-view").classList.add("hidden");
+    $("app-view").classList.add("hidden");
+    $("setup-view").classList.remove("hidden");
+  }
+
+  function showApp(admin) {
+    activeAdmin = admin;
+    $("login-view").classList.add("hidden");
+    $("setup-view").classList.add("hidden");
     $("app-view").classList.remove("hidden");
-    $("admin-actor").textContent = email || "Admin";
+    $("admin-actor").textContent = admin?.username || "Admin";
     void renderTab(currentTab);
   }
 
-  // Heavy double-confirmation + Admin ID & Password modal
   function openHeavyConfirm({ title, warning, execute }) {
     pendingAction = execute;
     $("confirm-title").textContent = title;
@@ -70,7 +79,7 @@
     $("confirm-step-1").classList.remove("hidden");
     $("confirm-step-2").classList.add("hidden");
     $("confirm-phrase").value = "";
-    $("reauth-email").value = "";
+    $("reauth-user").value = activeAdmin?.username || "";
     $("reauth-pass").value = "";
     $("confirm-error").classList.add("hidden");
     $("confirm-modal").classList.remove("hidden");
@@ -95,14 +104,14 @@
     e.preventDefault();
     if (!pendingAction) return;
     const phrase = $("confirm-phrase").value.trim();
-    const adminEmail = $("reauth-email").value.trim();
+    const adminUsername = $("reauth-user").value.trim();
     const adminPassword = $("reauth-pass").value;
     $("confirm-error").classList.add("hidden");
     $("confirm-submit").disabled = true;
     try {
       await pendingAction({
         confirmPhrase: phrase,
-        adminEmail,
+        adminUsername,
         adminPassword,
       });
       closeConfirm();
@@ -179,6 +188,7 @@
       users: "Accounts Management",
       chats: "Chat Monitoring & Clearing",
       tickets: "Customer Support Tickets",
+      admins: "Admin Accounts & Verification",
       db: "Database Explorer",
     };
     $("page-title").textContent = titles[tab] || "Admin";
@@ -221,6 +231,143 @@
               </table>
             </div>
           </div>`;
+      } else if (tab === "admins") {
+        const [meRes, listRes] = await Promise.all([
+          api("/api/admin/me"),
+          api("/api/admin/admins"),
+        ]);
+        activeAdmin = meRes.admin;
+        content.innerHTML = `
+          <div class="card">
+            <h3>Your Admin Verification (${esc(activeAdmin.username)})</h3>
+            <p class="tiny muted">Verify your admin email (Brevo / Resend) and mobile number (Twilio).</p>
+            <div class="table-wrap">
+              <table>
+                <tbody>
+                  <tr>
+                    <td><strong>Email:</strong> ${esc(activeAdmin.email || "—")}</td>
+                    <td>${activeAdmin.emailVerified ? '<span class="chip verified">Verified</span>' : '<button class="btn subtle" id="adm-ver-email">Send Email OTP</button>'}</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Mobile:</strong> ${esc(activeAdmin.phone || "—")}</td>
+                    <td>${activeAdmin.phoneVerified ? '<span class="chip verified">Verified</span>' : '<button class="btn subtle" id="adm-ver-sms">Send SMS OTP</button>'}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div id="adm-otp-box" class="hidden" style="margin-top:12px">
+              <form id="adm-otp-form" style="max-width:340px">
+                <input type="hidden" id="adm-otp-channel" />
+                <label>Enter 6-digit verification code</label>
+                <input id="adm-otp-code" type="text" maxlength="6" required />
+                <button type="submit" class="btn primary">Verify</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>All Admin Accounts (${listRes.admins.length})</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Username</th><th>Email</th><th>Mobile</th><th>Last Login</th><th>Action</th></tr></thead>
+                <tbody>
+                  ${listRes.admins.map((a) => `<tr>
+                    <td><strong>${esc(a.username)}</strong> ${a.id === activeAdmin.id ? '<span class="chip">You</span>' : ""}</td>
+                    <td class="tiny">${esc(a.email || "—")} ${a.emailVerified ? "✅" : ""}</td>
+                    <td class="tiny">${esc(a.phone || "—")} ${a.phoneVerified ? "✅" : ""}</td>
+                    <td class="tiny muted">${esc(fmtDate(a.lastLoginAt))}</td>
+                    <td>${listRes.admins.length > 1 ? `<button class="btn danger" data-del-admin="${esc(a.id)}" data-uname="${esc(a.username)}">Remove</button>` : '<span class="tiny muted">Primary</span>'}</td>
+                  </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Add Another Admin Account</h3>
+            <form id="new-admin-form" style="max-width:420px">
+              <label>Username</label>
+              <input name="username" type="text" required placeholder="e.g., support_lead" />
+              <label>Email</label>
+              <input name="email" type="email" required placeholder="lead@domain.com" />
+              <label>Mobile (E.164 with country code)</label>
+              <input name="phone" type="text" required placeholder="+919876543210" />
+              <label>Strong Password</label>
+              <input name="password" type="password" required />
+              <button type="submit" class="btn primary">Continue to Confirmation</button>
+            </form>
+          </div>`;
+
+        const triggerAdminOtp = async (channel) => {
+          try {
+            const res = await api("/api/admin/me/verify/send", {
+              method: "POST",
+              body: { channel },
+            });
+            $("adm-otp-channel").value = channel;
+            $("adm-otp-box").classList.remove("hidden");
+            toast(
+              res.delivered
+                ? `Verification code sent via ${channel}.`
+                : res.devCode
+                  ? `Dev code (${channel}): ${res.devCode}`
+                  : `Sender not configured on server (${res.reason || "missing env"}).`,
+            );
+          } catch (err) {
+            toast(err.message, true);
+          }
+        };
+        if ($("adm-ver-email")) $("adm-ver-email").addEventListener("click", () => void triggerAdminOtp("email"));
+        if ($("adm-ver-sms")) $("adm-ver-sms").addEventListener("click", () => void triggerAdminOtp("sms"));
+        $("adm-otp-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          try {
+            await api("/api/admin/me/verify/confirm", {
+              method: "POST",
+              body: { channel: $("adm-otp-channel").value, code: $("adm-otp-code").value.trim() },
+            });
+            toast("Admin contact verified!");
+            await renderTab("admins");
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
+        $("new-admin-form").addEventListener("submit", (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const payload = {
+            username: fd.get("username"),
+            email: fd.get("email"),
+            phone: fd.get("phone"),
+            password: fd.get("password"),
+          };
+          openHeavyConfirm({
+            title: `Create Admin: ${payload.username}`,
+            warning: `Grant full admin privileges to "${payload.username}" (${payload.email}).`,
+            execute: async (creds) => {
+              await api("/api/admin/admins", {
+                method: "POST",
+                body: { ...payload, ...creds },
+              });
+              toast(`Admin "${payload.username}" created.`);
+            },
+          });
+        });
+        content.querySelectorAll("[data-del-admin]").forEach((btn) =>
+          btn.addEventListener("click", () => {
+            openHeavyConfirm({
+              title: `Remove Admin: ${btn.dataset.uname}`,
+              warning: `Revoke admin access for "${btn.dataset.uname}" immediately.`,
+              execute: async (creds) => {
+                await api(`/api/admin/admins/${btn.dataset.delAdmin}`, {
+                  method: "DELETE",
+                  body: creds,
+                });
+                toast(`Removed admin "${btn.dataset.uname}".`);
+              },
+            });
+          }),
+        );
       } else if (tab === "guides") {
         const data = await api("/api/admin/guides");
         const pendingCount = data.applications.filter((a) => a.status === "pending").length;
@@ -302,7 +449,6 @@
 
           <div class="card">
             <h3>1-on-1 Peer Threads <span class="chip e2ee">🔒 End-to-end encrypted — metadata only</span></h3>
-            <p class="tiny muted">Peer-to-peer messages are encrypted on client devices. Only thread metadata, counts, and moderation clear controls are visible on the server.</p>
             <div class="table-wrap">
               <table>
                 <thead><tr><th>Participants</th><th>Status</th><th>Messages (E2EE)</th><th>Action</th></tr></thead>
@@ -334,14 +480,6 @@
                 </tbody>
               </table>
             </div>
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>Recent Room Messages</th><th>Sender</th><th>Message</th></tr></thead>
-                <tbody>
-                  ${data.roomMsgs.slice(0, 20).map((m) => `<tr><td class="tiny">${esc(m.code)} · ${esc(m.room_name)}</td><td>${esc(m.sender_name)}</td><td>${esc(m.body)}</td></tr>`).join("") || `<tr><td colspan="3" class="muted">No room messages.</td></tr>`}
-                </tbody>
-              </table>
-            </div>
           </div>
 
           <div class="card">
@@ -360,14 +498,13 @@
               </table>
             </div>
           </div>`;
-
         content.querySelectorAll("[data-clear]").forEach((btn) =>
           btn.addEventListener("click", () => {
             const scope = btn.dataset.clear;
             const targetId = btn.dataset.id;
             openHeavyConfirm({
               title: `Clear Chats (${scope})`,
-              warning: `This permanently deletes messages for scope="${scope}"${targetId ? ` (id=${targetId})` : ""}. It cannot be undone.`,
+              warning: `This permanently deletes messages for scope="${scope}"${targetId ? ` (id=${targetId})` : ""}.`,
               execute: async (creds) => {
                 const res = await api("/api/admin/chats/clear", {
                   method: "POST",
@@ -401,7 +538,7 @@
             <p>${esc(t.body)}</p>
             ${t.adminReply ? `<div class="banner">Previous reply: ${esc(t.adminReply)}</div>` : ""}
             <form data-ticket-form="${esc(t.id)}">
-              <textarea name="reply" placeholder="Write a helpful reply to the user (sent to their Community Inbox)…">${esc(t.adminReply || "")}</textarea>
+              <textarea name="reply" placeholder="Reply to user inbox…">${esc(t.adminReply || "")}</textarea>
               <div class="btn-group">
                 <select name="status" style="max-width:180px">
                   <option value="resolved" ${t.status === "resolved" ? "selected" : ""}>resolved</option>
@@ -416,7 +553,6 @@
               )
               .join("")
           : `<div class="card muted">No support tickets submitted yet.</div>`;
-
         content.querySelectorAll("[data-ticket-form]").forEach((form) =>
           form.addEventListener("submit", async (e) => {
             e.preventDefault();
@@ -493,7 +629,7 @@
       btn.addEventListener("click", () => {
         openHeavyConfirm({
           title: `Delete Account: ${btn.dataset.name}`,
-          warning: `Permanently delete user ${btn.dataset.name} (${btn.dataset.del}) and all their sessions, Circles, and messages.`,
+          warning: `Permanently delete user ${btn.dataset.name} (${btn.dataset.del}).`,
           execute: async (creds) => {
             await api(`/api/admin/users/${btn.dataset.del}`, {
               method: "DELETE",
@@ -563,12 +699,15 @@
     btn.addEventListener("click", () => void renderTab(btn.dataset.tab));
   });
   $("refresh-btn").addEventListener("click", () => void renderTab(currentTab));
-  $("logout-btn").addEventListener("click", async () => {
+  const doLogout = async () => {
     await api("/api/admin/logout", { method: "POST" }).catch(() => {});
     token = "";
+    activeAdmin = null;
     sessionStorage.removeItem(STORE_KEY);
     showLogin();
-  });
+  };
+  $("logout-btn").addEventListener("click", () => void doLogout());
+  $("setup-logout").addEventListener("click", () => void doLogout());
 
   $("login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -579,14 +718,15 @@
       const data = await api("/api/admin/login", {
         method: "POST",
         body: {
-          email: $("admin-email").value.trim(),
+          username: $("admin-username").value.trim(),
           password: $("admin-pass").value,
         },
       });
       token = data.token;
       sessionStorage.setItem(STORE_KEY, token);
       $("admin-pass").value = "";
-      showApp(data.admin.email);
+      if (data.admin?.mustCreateAdmin) showSetup();
+      else showApp(data.admin);
     } catch (err) {
       $("login-status-banner").textContent = err.message;
       $("login-status-banner").className = "banner err";
@@ -596,16 +736,50 @@
     }
   });
 
-  // Boot check
+  $("setup-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("setup-btn").disabled = true;
+    $("setup-error").classList.add("hidden");
+    try {
+      const res = await api("/api/admin/setup-first", {
+        method: "POST",
+        body: {
+          username: $("setup-username").value.trim(),
+          email: $("setup-email").value.trim(),
+          phone: $("setup-phone").value.trim(),
+          password: $("setup-pass").value,
+        },
+      });
+      toast("Your real Admin account is active. Default ADMIN_USER has been permanently removed.");
+      showApp(res.admin);
+    } catch (err) {
+      $("setup-error").textContent = err.message;
+      $("setup-error").classList.remove("hidden");
+    } finally {
+      $("setup-btn").disabled = false;
+    }
+  });
+
   api("/api/admin/status")
-    .then((s) => {
-      if (!s.configured) {
+    .then(async (s) => {
+      if (s.needsFirstAdminSetup) {
         $("login-status-banner").textContent =
-          "Admin credentials are not set on the server yet. Add ADMIN_EMAIL and ADMIN_PASSWORD to your Render environment variables.";
+          "First-time setup active: sign in with ADMIN_USER / ADMIN_PASS to create your real admin account.";
         $("login-status-banner").className = "banner warn";
       }
-      if (token) showApp("Admin");
-      else showLogin();
+      if (token) {
+        try {
+          const me = await api("/api/admin/me");
+          if (me.admin?.mustCreateAdmin) showSetup();
+          else showApp(me.admin);
+        } catch {
+          token = "";
+          sessionStorage.removeItem(STORE_KEY);
+          showLogin();
+        }
+      } else {
+        showLogin();
+      }
     })
     .catch(() => showLogin());
 })();

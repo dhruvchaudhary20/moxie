@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   AppState,
   Platform,
   Pressable,
@@ -40,6 +39,8 @@ import {
 } from "./services/push";
 import { clearSession, getSession } from "./services/session";
 import { CommunityInboxView } from "./components/CommunityInboxView";
+import { CommunitySkeleton, MoxieCenterSpinner } from "./components/CommunitySkeleton";
+import { AvatarView } from "./components/AvatarView";
 import { FaqSearchView } from "./components/FaqSearchView";
 import { GuideMediaCard } from "./components/GuideMediaCard";
 import { pickCircleMedia, type PickedFile } from "./components/MediaPickers";
@@ -497,7 +498,7 @@ export function CommunityScreen({
       <AnimatedNotice tone="error" message={error} />
       <AnimatedNotice tone="success" message={notice} />
 
-      {loading && <ActivityIndicator color={palette.accent} />}
+      {(loading || (Boolean(token) && !profile)) && <CommunitySkeleton />}
 
       {/* Signed-Out: Direct to unified Account screen */}
       {!loading && !token && (
@@ -533,14 +534,15 @@ export function CommunityScreen({
         </View>
       )}
 
-      {!!token && !profile && (
-        <Text style={ui.body}>Loading your Moxie profile…</Text>
-      )}
-
       {/* Signed-In Community */}
       {profile && (
         <>
           <View style={s.profileBar}>
+            <AvatarView
+              name={profile.name}
+              avatarUrl={profile.avatarUrl}
+              size={42}
+            />
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={s.heading}>Hello, {profile.name}</Text>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -568,14 +570,20 @@ export function CommunityScreen({
                   <Icon name="settings" size={15} color={palette.ink} />
                 </Pressable>
               )}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Refresh community"
-                onPress={refresh}
-                style={s.miniIconBtn}
-              >
-                <Icon name="refresh-cw" size={16} color={palette.ink} />
-              </Pressable>
+              {busy ? (
+                <View style={s.miniIconBtn}>
+                  <MoxieCenterSpinner size={18} />
+                </View>
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Refresh community"
+                  onPress={refresh}
+                  style={s.miniIconBtn}
+                >
+                  <Icon name="refresh-cw" size={16} color={palette.ink} />
+                </Pressable>
+              )}
             </View>
           </View>
 

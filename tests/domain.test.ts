@@ -149,11 +149,11 @@ test("computeStreak counts consecutive mood check-in days ending today or yester
     computeStreak(
       [
         { date: "2026-12-27", mood: "low" },
-        { date: "2026-12-30", journal: "note only, no mood" },
+        { date: "2026-12-30", journal: "note counts toward streak" },
       ],
       today,
     ),
-    0,
+    1,
   );
 });
 
@@ -264,4 +264,22 @@ test("refineExpressionScores boosts user-selected mood by 10-30 points and scale
     tenseRefined.angry + tenseRefined.fearful + tenseRefined.disgusted;
   assert.ok(tenseMass >= 0.1 && tenseMass <= 0.31);
   assert.ok(tenseRefined.happy < sample.happy);
+});
+
+test("computeStreak counts activity-only and journal-only days", () => {
+  const today = new Date(2027, 0, 1);
+  assert.equal(
+    computeStreak([{ date: "2027-01-01", activityId: "breathe" }], today),
+    1,
+  );
+  assert.equal(
+    computeStreak(
+      [
+        { date: "2026-12-31", journal: "Feeling calmer tonight." },
+        { date: "2027-01-01", activityId: "walk" },
+      ],
+      today,
+    ),
+    2,
+  );
 });

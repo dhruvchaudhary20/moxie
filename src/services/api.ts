@@ -73,6 +73,7 @@ export type Peer = {
   isVerifiedGuide: boolean;
   verificationStatus?: VerificationStatus;
   publicKey?: string | null;
+  avatarUrl?: string | null;
 };
 
 export type UserProfile = Peer & {

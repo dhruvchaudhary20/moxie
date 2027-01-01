@@ -23,6 +23,20 @@ import { extractKeywords, inferCategory, scoreFaqMatch } from "./faq.mjs";
 import { sendEmail, sendExpoPush, sendSms } from "./mailer.mjs";
 import { createAdminHandler } from "./adminRoutes.mjs";
 
+const validateAvatarUrl = (raw) => {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === "") return null;
+  if (typeof raw !== "string") fail(400, "Invalid profile picture.");
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^preset:(sage|sun|moon|clay|wave|plum)$/.test(trimmed)) return trimmed;
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(trimmed)) {
+    if (trimmed.length > 900_000) fail(413, "Profile picture is too large (max ~650 KB).");
+    return trimmed;
+  }
+  fail(400, "Choose a preset avatar or upload a cropped JPG/PNG/WebP image.");
+};
+
 const SESSION_TTL_MS = 90 * 86400000;
 const DAY_MS = 86400000;
 const OTP_TTL_MS = 15 * 60000;
@@ -381,6 +395,47 @@ export function createApi({
     await ensureColumn("users", "license_number", "TEXT");
     await ensureColumn("users", "verification_note", "TEXT");
     await ensureColumn("users", "verified_at", "INTEGER");
+    await ensureColumn("users", "avatar_url", "TEXT");
+
+    await db.init(`
+      CREATE TABLE IF NOT EXISTS admins(
+        id TEXT PRIMARY KEY,
+        username TEXT UNIQUE NOT NULL COLLATE NOCASE,
+        password_hash TEXT NOT NULL,
+        email TEXT,
+        phone TEXT,
+        email_verified INTEGER NOT NULL DEFAULT 0,
+        phone_verified INTEGER NOT NULL DEFAULT 0,
+        is_bootstrap INTEGER NOT NULL DEFAULT 0,
+        must_create_admin INTEGER NOT NULL DEFAULT 0,
+        created INTEGER NOT NULL,
+        last_login_at INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS admin_otps(
+        id TEXT PRIMARY KEY,
+        admin_id TEXT NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
+        channel TEXT NOT NULL,
+        destination TEXT NOT NULL,
+        code_hash TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        consumed INTEGER NOT NULL DEFAULT 0,
+        created INTEGER NOT NULL
+      );
+    `);
+
+    const existingAdmins = await db.one("SELECT COUNT(*) AS c FROM admins");
+    if (!existingAdmins || existingAdmins.c === 0) {
+      const bootUser = process.env.ADMIN_BOOTSTRAP_USER || "ADMIN_USER";
+      const bootPass = process.env.ADMIN_BOOTSTRAP_PASS || "ADMIN_PASS";
+      await db.run(
+        "INSERT OR IGNORE INTO admins(id,username,password_hash,email,phone,email_verified,phone_verified,is_bootstrap,must_create_admin,created) VALUES(?,?,?,NULL,NULL,0,0,1,1,?)",
+        randomUUID(),
+        bootUser,
+        hashPassword(bootPass),
+        clock(),
+      );
+    }
 
     await ensureColumn("circle_guides", "kind", "TEXT NOT NULL DEFAULT 'guidance'");
     await ensureColumn("circle_guides", "media_url", "TEXT");
@@ -465,6 +520,7 @@ export function createApi({
     isVerifiedGuide: Boolean(user.is_verified_guide),
     verificationStatus: user.verification_status || "none",
     publicKey: user.public_key || null,
+    avatarUrl: user.avatar_url || null,
   });
 
   const meUser = (user) => ({
@@ -648,7 +704,7 @@ export function createApi({
 
   const formatCircle = async (row, userId) => {
     const creator = await one(
-      "SELECT id,name,role,specialty,bio,is_verified_guide,verification_status,public_key FROM users WHERE id=?",
+      "SELECT id,name,role,specialty,bio,is_verified_guide,verification_status,public_key,avatar_url FROM users WHERE id=?",
       row.creator_id,
     );
     const memberCount = (
@@ -772,6 +828,10 @@ export function createApi({
     limit,
     readJson: (req) => body(req, 65536),
     notifyUser,
+    hashPassword,
+    verifyPassword,
+    sendEmail,
+    sendSms,
     adminEmail,
     adminPassword,
   });
@@ -816,7 +876,7 @@ export function createApi({
       const path = url.pathname;
 
       if (path === "/api/health" && req.method === "GET")
-        return send(200, { ok: true, app: "moxie", version: "1.1.0", storage: db.kind });
+        return send(200, { ok: true, app: "moxie", version: "1.2.0", storage: db.kind });
 
       await ready;
 
@@ -1094,7 +1154,7 @@ export function createApi({
         return send(200, meUser(user));
 
       if (path === "/api/me" && req.method === "PATCH") {
-        const data = await body(req);
+        const data = await body(req, 1_200_000);
         const name =
           data.name === undefined
             ? user.name
@@ -1159,6 +1219,9 @@ export function createApi({
           data.bio !== undefined
             ? optionalText(data.bio, 300, "Bio")
             : user.bio;
+        const avatarVal = validateAvatarUrl(data.avatarUrl);
+        const nextAvatar =
+          avatarVal === undefined ? user.avatar_url || null : avatarVal;
         const notificationsSilent =
           typeof data.notificationsSilent === "boolean"
             ? data.notificationsSilent
@@ -1192,7 +1255,7 @@ export function createApi({
         await run(
           `UPDATE users
            SET name=?,email=?,email_verified=?,phone=?,phone_verified=?,dob=?,gender=?,
-               specialty=?,bio=?,notifications_silent=?,public_key=?,mood=?,discover_until=?
+               specialty=?,bio=?,avatar_url=?,notifications_silent=?,public_key=?,mood=?,discover_until=?
            WHERE id=?`,
           name,
           nextEmail,
@@ -1203,6 +1266,7 @@ export function createApi({
           gender,
           specialty,
           bio,
+          nextAvatar,
           notificationsSilent,
           publicKey,
           nextMood,
@@ -1613,7 +1677,7 @@ export function createApi({
       if (path === "/api/peers" && req.method === "GET") {
         if (user.discover_until <= clock()) return send(200, { peers: [] });
         const peers = await all(
-          `SELECT u.id,u.name,u.role,u.specialty,u.bio,u.is_verified_guide,u.verification_status,u.public_key FROM users u
+          `SELECT u.id,u.name,u.role,u.specialty,u.bio,u.is_verified_guide,u.verification_status,u.public_key,u.avatar_url FROM users u
           WHERE u.id<>? AND u.mood=? AND u.discover_until>?
           AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.blocker=? AND b.blocked=u.id) OR (b.blocker=u.id AND b.blocked=?))
           AND NOT EXISTS(SELECT 1 FROM connections c WHERE (c.sender=? AND c.recipient=u.id) OR (c.sender=u.id AND c.recipient=?))
@@ -1653,7 +1717,7 @@ export function createApi({
         for (const row of rows) {
           if (await blocked(row.sender, row.recipient)) continue;
           const peer = await one(
-            "SELECT id,name,role,specialty,bio,is_verified_guide,verification_status,public_key FROM users WHERE id=?",
+            "SELECT id,name,role,specialty,bio,is_verified_guide,verification_status,public_key,avatar_url FROM users WHERE id=?",
             row.sender === user.id ? row.recipient : row.sender,
           );
           if (!peer) continue;

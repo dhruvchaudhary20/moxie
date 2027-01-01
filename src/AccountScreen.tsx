@@ -15,7 +15,6 @@ import {
 } from "../shared/community.mjs";
 import { countries } from "../shared/countries.mjs";
 import {
-  computeAgeFromDob,
   genderOptions,
   passwordValidationError,
 } from "../shared/validation.mjs";
@@ -24,6 +23,9 @@ import { getOrCreateKeyPair } from "./services/e2ee";
 import { clearSession, getSession, saveSession } from "./services/session";
 import { CountryPickerButton, type CountryOption } from "./components/CountryPicker";
 import { PasswordField } from "./components/PasswordField";
+import { DobPicker } from "./components/DobPicker";
+import { AvatarPicker } from "./components/AvatarPicker";
+import { AvatarView } from "./components/AvatarView";
 import { pickCredentialDocument, type PickedFile } from "./components/MediaPickers";
 import { PrivacyPolicyModal } from "./components/PrivacyPolicyModal";
 import { SupportModal } from "./components/SupportModal";
@@ -154,6 +156,7 @@ export function AccountScreen({
   const [editGender, setEditGender] = useState("prefer_not_to_say");
   const [editSpecialty, setEditSpecialty] = useState("");
   const [editBio, setEditBio] = useState("");
+  const [editAvatar, setEditAvatar] = useState<string | null>(null);
 
   // Verification OTP state
   const [verifyChannel, setVerifyChannel] = useState<"email" | "sms" | null>(null);
@@ -229,13 +232,6 @@ export function AccountScreen({
     return { c: DEFAULT_COUNTRY, digits: e164.replace(/\D/g, "") };
   };
 
-  const initials = (user?.name ?? "")
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? "")
-    .join("");
-
   const roleLabel =
     roles.find((r) => r.id === user?.role)?.label ?? user?.role ?? "";
 
@@ -306,17 +302,11 @@ export function AccountScreen({
       {/* Profile Summary Card */}
       <View style={cardStyle}>
         <View style={s.profileTop}>
-          <View style={[s.bigAvatar, { backgroundColor: palette.accent }]}>
-            <Text
-              style={{
-                fontSize: 20,
-                fontWeight: "700",
-                color: isDark ? "#14110E" : "#FFFBF0",
-              }}
-            >
-              {initials || "M"}
-            </Text>
-          </View>
+          <AvatarView
+            name={user.name}
+            avatarUrl={user.avatarUrl}
+            size={58}
+          />
           <View style={{ flex: 1, gap: 4 }}>
             <View style={s.nameRow}>
               <Text style={[s.profileName, { color: palette.ink }]}>
@@ -523,6 +513,12 @@ export function AccountScreen({
         {/* Profile Edit Form */}
         {editing ? (
           <View style={{ gap: 12 }}>
+            <AvatarPicker
+              name={editName || user.name}
+              value={editAvatar}
+              onChange={setEditAvatar}
+              onError={(msg) => setError(msg)}
+            />
             <Text style={[s.label, { color: palette.ink }]}>Display name</Text>
             <View style={inputWrapStyle}>
               <TextInput
@@ -558,20 +554,7 @@ export function AccountScreen({
                 />
               </View>
             </View>
-            <Text style={[s.label, { color: palette.ink }]}>
-              Date of birth (YYYY-MM-DD)
-              {computeAgeFromDob(editDob) !== null ? ` · Age ${computeAgeFromDob(editDob)}` : ""}
-            </Text>
-            <View style={inputWrapStyle}>
-              <TextInput
-                value={editDob}
-                onChangeText={setEditDob}
-                placeholder="2004-05-19"
-                placeholderTextColor={palette.muted}
-                maxLength={10}
-                style={[s.inputInner, { color: palette.ink }]}
-              />
-            </View>
+            <DobPicker value={editDob} onChange={setEditDob} />
             <Text style={[s.label, { color: palette.ink }]}>Gender</Text>
             <View style={s.chipWrap}>
               {genderOptions.map((g) => {
@@ -639,6 +622,7 @@ export function AccountScreen({
                           phone: nextPhone,
                           dob: editDob.trim(),
                           gender: editGender,
+                          avatarUrl: editAvatar ?? "",
                           bio: editBio.trim(),
                           ...(user.role === "specialist"
                             ? { specialty: editSpecialty.trim() }
@@ -675,6 +659,7 @@ export function AccountScreen({
                     setEditGender(user.gender || "prefer_not_to_say");
                     setEditSpecialty(user.specialty || "");
                     setEditBio(user.bio || "");
+                    setEditAvatar(user.avatarUrl ?? null);
                     setEditing(true);
                   }}
                 />
@@ -1092,16 +1077,7 @@ export function AccountScreen({
 
       {authMode === "register" && (
         <View style={{ gap: 10 }}>
-          <View style={inputWrapStyle}>
-            <TextInput
-              placeholder="Date of birth (YYYY-MM-DD, optional)"
-              placeholderTextColor={palette.muted}
-              value={dob}
-              onChangeText={setDob}
-              maxLength={10}
-              style={[s.inputInner, { color: palette.ink }]}
-            />
-          </View>
+          <DobPicker value={dob} onChange={setDob} label="Date of birth (optional)" />
           <View style={s.chipWrap}>
             {genderOptions.map((g) => {
               const active = gender === g.id;

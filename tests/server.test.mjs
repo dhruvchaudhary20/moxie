@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createApi } from "../server/app.mjs";
 
+const ADMIN_USERNAME = "owner_admin";
 const ADMIN_EMAIL = "admin@moxie.test";
 const ADMIN_PASS = "AdminPass!2027";
 const SAMPLE_DOC = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -11,8 +12,6 @@ async function fixture(t) {
   const receivedSpotify = [];
   const { server } = createApi({
     clock: () => time,
-    adminEmail: ADMIN_EMAIL,
-    adminPassword: ADMIN_PASS,
     spotify: async (mood, queryIndex) => {
       receivedSpotify.push({ mood, queryIndex });
       return {
@@ -68,12 +67,27 @@ async function fixture(t) {
     return { ...result.data, email, password };
   };
   const adminLogin = async () => {
-    const r = await call("/api/admin/login", null, {
+    const boot = await call("/api/admin/login", null, {
+      username: "ADMIN_USER",
+      password: "ADMIN_PASS",
+    });
+    assert.equal(boot.status, 200);
+    assert.equal(boot.data.admin.mustCreateAdmin, true);
+    // Blocked from dashboard until real admin replaces bootstrap
+    assert.equal((await call("/api/admin/overview", boot.data.token)).status, 403);
+    const setup = await call("/api/admin/setup-first", boot.data.token, {
+      username: ADMIN_USERNAME,
       email: ADMIN_EMAIL,
+      phone: "+919999999999",
       password: ADMIN_PASS,
     });
-    assert.equal(r.status, 200);
-    return r.data.token;
+    assert.equal(setup.status, 201, JSON.stringify(setup.data));
+    // Bootstrap ADMIN_USER is now retired permanently
+    assert.equal(
+      (await call("/api/admin/login", null, { username: "ADMIN_USER", password: "ADMIN_PASS" })).status,
+      401,
+    );
+    return boot.data.token;
   };
   const approveGuide = async (adminToken, userId) => {
     const r = await call(
@@ -82,7 +96,7 @@ async function fixture(t) {
       {
         decision: "verified",
         confirmPhrase: "CONFIRM",
-        adminEmail: ADMIN_EMAIL,
+        adminUsername: ADMIN_USERNAME,
         adminPassword: ADMIN_PASS,
       },
     );
@@ -366,11 +380,36 @@ test("multi-user mood rooms, inbox notifications, E2EE peer flag, support ticket
   const clear = await call("/api/admin/chats/clear", adminToken, {
     scope: "all",
     confirmPhrase: "CONFIRM",
-    adminEmail: ADMIN_EMAIL,
+    adminUsername: ADMIN_USERNAME,
     adminPassword: ADMIN_PASS,
   });
   assert.equal(clear.status, 200);
   assert.equal(clear.data.cleared, 1);
+
+  // Admin can update avatar (preset & cropped base64)
+  const avatarPatch = await call("/api/me", a.token, { avatarUrl: "preset:sun" }, "PATCH");
+  assert.equal(avatarPatch.status, 200);
+  assert.equal(avatarPatch.data.avatarUrl, "preset:sun");
+
+  // Multi-admin creation & OTP verification
+  const adminOtp = await call("/api/admin/me/verify/send", adminToken, { channel: "email" });
+  assert.ok(adminOtp.data.devCode);
+  const admVerified = await call("/api/admin/me/verify/confirm", adminToken, {
+    channel: "email",
+    code: adminOtp.data.devCode,
+  });
+  assert.equal(admVerified.data.admin.emailVerified, true);
+
+  const secondAdmin = await call("/api/admin/admins", adminToken, {
+    username: "ops_admin",
+    email: "ops@moxie.test",
+    phone: "+918888888888",
+    password: "OpsStrong!Password1",
+    confirmPhrase: "CONFIRM",
+    adminUsername: ADMIN_USERNAME,
+    adminPassword: ADMIN_PASS,
+  });
+  assert.equal(secondAdmin.status, 201);
 
   // Admin audit log & DB explorer work
   const dbRes = await call("/api/admin/db/admin_audit_logs", adminToken);

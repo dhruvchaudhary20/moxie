@@ -20,7 +20,10 @@ const MONTH_NAMES = [
   "July", "August", "September", "October", "November", "December",
 ];
 
-/** Glowing animated fireball SVG (inspired by Duolingo streak flame). */
+/**
+ * Chunky rounded white-outlined animated fireball inspired by Duolingo's
+ * streak flame, with warm pulsing aura + gentle flicker wiggle.
+ */
 export function GlowingFireball({
   active,
   size = 24,
@@ -29,67 +32,119 @@ export function GlowingFireball({
   size?: number;
 }) {
   const [pulse] = useState(() => new Animated.Value(0));
+  const [flicker] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     if (!active) return;
-    const loop = Animated.loop(
+    const pLoop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulse, {
           toValue: 1,
-          duration: 1100,
+          duration: 950,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
         Animated.timing(pulse, {
           toValue: 0,
-          duration: 1100,
+          duration: 950,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
       ]),
     );
-    loop.start();
-    return () => loop.stop();
-  }, [active, pulse]);
+    const fLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(flicker, {
+          toValue: 1,
+          duration: 620,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(flicker, {
+          toValue: -1,
+          duration: 680,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(flicker, {
+          toValue: 0,
+          duration: 540,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    pLoop.start();
+    fLoop.start();
+    return () => {
+      pLoop.stop();
+      fLoop.stop();
+    };
+  }, [active, pulse, flicker]);
 
-  const scale = active
-    ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1.09] })
+  const scaleY = active
+    ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1.09] })
     : 1;
-  const glowOpacity = active
-    ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.28, 0.65] })
+  const scaleX = active
+    ? pulse.interpolate({ inputRange: [0, 1], outputRange: [1.03, 0.96] })
+    : 1;
+  const tilt = active
+    ? flicker.interpolate({ inputRange: [-1, 1], outputRange: ["-4deg", "4deg"] })
+    : "0deg";
+  const auraOpacity = active
+    ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.22, 0.55] })
     : 0;
+  const auraScale = active
+    ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1.32] })
+    : 1;
 
   return (
-    <View style={{ width: size + 8, height: size + 8, alignItems: "center", justifyContent: "center" }}>
+    <View
+      style={{
+        width: size + 10,
+        height: size + 10,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
       {active && (
         <Animated.View
           style={{
             position: "absolute",
-            width: size + 6,
-            height: size + 6,
+            width: size + 4,
+            height: size + 4,
             borderRadius: 999,
-            backgroundColor: "#FF8C32",
-            opacity: glowOpacity,
-            transform: [{ scale }],
+            backgroundColor: "#FF961F",
+            opacity: auraOpacity,
+            transform: [{ scale: auraScale }],
           }}
         />
       )}
-      <Animated.View style={{ transform: [{ scale }] }}>
-        <Svg width={size} height={size} viewBox="0 0 32 32">
+      <Animated.View style={{ transform: [{ scaleX }, { scaleY }, { rotate: tilt }] }}>
+        <Svg width={size} height={size} viewBox="0 0 36 36">
           <Defs>
-            <LinearGradient id="moxieFlame" x1="0" y1="1" x2="0" y2="0">
-              <Stop offset="0%" stopColor={active ? "#E25E30" : "#6D6257"} />
-              <Stop offset="55%" stopColor={active ? "#FF9233" : "#7F7265"} />
-              <Stop offset="100%" stopColor={active ? "#FFD35C" : "#968879"} />
+            <LinearGradient id="duoOuterFlame" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0%" stopColor={active ? "#FF6B1A" : "#6F6459"} />
+              <Stop offset="55%" stopColor={active ? "#FF9600" : "#7E7165"} />
+              <Stop offset="100%" stopColor={active ? "#FFB800" : "#908377"} />
+            </LinearGradient>
+            <LinearGradient id="duoInnerFlame" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0%" stopColor={active ? "#FFF3A1" : "#B5A89B"} />
+              <Stop offset="100%" stopColor={active ? "#FFD000" : "#9E9184"} />
             </LinearGradient>
           </Defs>
+          {/* Crisp white sticker outline like Duolingo */}
           <Path
-            d="M16 3C16 3 25 10.5 25 19.2C25 24.7 20.9 29 16 29C11.1 29 7 24.7 7 19.2C7 15.2 9.2 12.1 10.8 10.2C10.9 12.6 12.3 13.7 13.4 13.9C12.8 9.2 16 3 16 3Z"
-            fill="url(#moxieFlame)"
+            d="M17.8 2.6C17.8 2.6 26.8 9.2 28.4 17.8C29.7 25.1 24.7 32.8 18 32.8C11.1 32.8 6.4 27.6 6.8 20.6C7 16.5 8.8 12.8 11.4 10.6C12 12.9 13.1 14 14.2 14.1C13.6 9.3 17.8 2.6 17.8 2.6Z"
+            fill="url(#duoOuterFlame)"
+            stroke={active ? "#FFFFFF" : "rgba(255,255,255,0.22)"}
+            strokeWidth={active ? 2.4 : 1.2}
+            strokeLinejoin="round"
           />
+          {/* Inner glowing gold teardrop */}
           <Path
-            d="M16 14.5C16 14.5 20 18 20 21.8C20 24.3 18.2 26.2 16 26.2C13.8 26.2 12 24.3 12 21.8C12 19.3 16 14.5 16 14.5Z"
-            fill={active ? "#FFE88A" : "#A6998C"}
+            d="M18 15.8C18 15.8 22.8 20.1 22.6 24.3C22.4 27.5 20.4 29.4 18 29.4C15.6 29.4 13.6 27.5 13.5 24.3C13.3 20.2 18 15.8 18 15.8Z"
+            fill="url(#duoInnerFlame)"
           />
         </Svg>
       </Animated.View>
@@ -99,7 +154,7 @@ export function GlowingFireball({
 
 /**
  * Computes Sunday-start week strip (7 cells for current week Su -> Sa)
- * with continuous streak pill connectors.
+ * with continuous Duolingo-style streak pill connectors.
  */
 export function currentSundayWeek(checkIns: CheckInEntry[], today = new Date()) {
   const byDate = new Map(checkIns.map((e) => [e.date, e]));
@@ -121,7 +176,7 @@ export function currentSundayWeek(checkIns: CheckInEntry[], today = new Date()) 
       isFuture: d > today,
       mood: entry?.mood ?? null,
       hasJournal: Boolean(entry?.journal?.trim()),
-      active: Boolean(entry?.mood || entry?.activityId || entry?.journal),
+      active: Boolean(entry?.mood || entry?.activityId || entry?.journal?.trim()),
     };
   });
 }
@@ -154,9 +209,11 @@ export function CompactStreakStrip({
     <View style={{ gap: 12 }}>
       <View style={s.headerRow}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <GlowingFireball active={streak > 0} size={22} />
+          <GlowingFireball active={streak > 0} size={26} />
           <Text style={[s.streakText, { color: textCol }]}>
-            {streak > 0 ? `${streak} day streak` : "Start your streak"}
+            {streak > 0
+              ? `${streak} day streak!`
+              : "Start your streak"}
           </Text>
         </View>
         <Pressable
@@ -185,7 +242,11 @@ export function CompactStreakStrip({
               <Text
                 style={[
                   s.weekdayLabel,
-                  { color: day.isToday ? (darkCard ? palette.amber : palette.terracotta) : mutedCol },
+                  {
+                    color: day.isToday
+                      ? "#FFAA33"
+                      : mutedCol,
+                  },
                 ]}
               >
                 {day.weekday}
@@ -196,13 +257,18 @@ export function CompactStreakStrip({
                     style={[
                       s.connectorBar,
                       {
-                        backgroundColor: "#F08338",
+                        backgroundColor: "#FF8424",
                         left: edges.left ? 0 : 4,
                         right: edges.right ? 0 : 4,
                         borderTopLeftRadius: edges.left ? 0 : 999,
                         borderBottomLeftRadius: edges.left ? 0 : 999,
                         borderTopRightRadius: edges.right ? 0 : 999,
                         borderBottomRightRadius: edges.right ? 0 : 999,
+                        borderColor: "#FFD44A",
+                        borderTopWidth: 1.5,
+                        borderBottomWidth: 1.5,
+                        borderLeftWidth: edges.left ? 0 : 1.5,
+                        borderRightWidth: edges.right ? 0 : 1.5,
                       },
                     ]}
                   />
@@ -212,34 +278,34 @@ export function CompactStreakStrip({
                     s.dayCircle,
                     day.active
                       ? {
-                          backgroundColor: "#FFAD4A",
-                          borderColor: "#FFF2C2",
+                          backgroundColor: day.isToday ? "#FFAF2E" : "transparent",
+                          borderColor: day.isToday ? "#FFFFFF" : "transparent",
                           borderWidth: day.isToday ? 2 : 0,
                         }
                       : {
                           backgroundColor: darkCard ? "#2C231C" : palette.canvas,
                           borderColor: day.isToday
-                            ? darkCard
-                              ? palette.amber
-                              : palette.terracotta
+                            ? "#FFAA33"
                             : darkCard
                               ? "#57483B"
                               : palette.border,
-                          borderWidth: 1,
+                          borderWidth: day.isToday ? 1.5 : 1,
                         },
                   ]}
                 >
-                  {m ? (
+                  {day.active && m && !day.isToday ? (
                     <MoodIconSvg mood={m.id} size={14} />
-                  ) : day.active ? (
-                    <GlowingFireball active size={14} />
                   ) : (
                     <Text
                       style={{
-                        fontSize: 11,
-                        fontWeight: "600",
-                        color: day.isFuture ? mutedCol : textCol,
-                        opacity: day.isFuture ? 0.45 : 0.75,
+                        fontSize: 12,
+                        fontWeight: day.active || day.isToday ? "800" : "600",
+                        color: day.active
+                          ? "#2A1506"
+                          : day.isFuture
+                            ? mutedCol
+                            : textCol,
+                        opacity: !day.active && day.isFuture ? 0.45 : 1,
                       }}
                     >
                       {day.dayNum}
@@ -287,7 +353,7 @@ export function StreakCalendarModal({
     const now = new Date();
     const first = new Date(cursor.year, cursor.month, 1);
     const totalDays = new Date(cursor.year, cursor.month + 1, 0).getDate();
-    const offset = first.getDay(); // 0 = Sunday
+    const offset = first.getDay();
     const cells: ({
       key: string;
       dayNum: number;
@@ -304,7 +370,7 @@ export function StreakCalendarModal({
       cells.push({
         key,
         dayNum: d,
-        active: Boolean(entry?.mood || entry?.activityId || entry?.journal),
+        active: Boolean(entry?.mood || entry?.activityId || entry?.journal?.trim()),
         isToday: key === todayKey,
         isFuture: dt > now,
         entry,
@@ -338,32 +404,31 @@ export function StreakCalendarModal({
             { backgroundColor: palette.card, borderColor: palette.border },
           ]}
         >
-          <View style={s.headerRow}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <GlowingFireball active={streak > 0} size={32} />
-              <View>
-                <Text style={[s.modalTitle, { color: palette.ink }]}>
-                  {streak > 0 ? `${streak} day streak!` : "Streak Calendar"}
-                </Text>
-                <Text style={{ fontSize: 12, color: palette.muted }}>
-                  Browse months &amp; years
-                </Text>
-              </View>
+          {/* Warm Duolingo-inspired Streak Hero Banner */}
+          <View style={s.streakBanner}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.bannerNum}>{streak}</Text>
+              <Text style={s.bannerSub}>day streak!</Text>
             </View>
+            <GlowingFireball active={streak > 0} size={58} />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close calendar"
               onPress={onClose}
-              style={{ padding: 6 }}
+              style={s.bannerClose}
             >
-              <Icon name="x" size={20} color={palette.ink} />
+              <Icon name="x" size={19} color="#FFFBF0" />
             </Pressable>
           </View>
 
-          {/* Year + Month controls */}
           <View style={s.navRow}>
-            <Pressable onPress={() => shiftYear(-1)} style={[s.navPill, { borderColor: palette.border }]}>
-              <Text style={{ fontSize: 11, fontWeight: "700", color: palette.muted }}>« {cursor.year - 1}</Text>
+            <Pressable
+              onPress={() => shiftYear(-1)}
+              style={[s.navPill, { borderColor: palette.border }]}
+            >
+              <Text style={{ fontSize: 11, fontWeight: "700", color: palette.muted }}>
+                « {cursor.year - 1}
+              </Text>
             </Pressable>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
               <Pressable accessibilityLabel="Previous month" onPress={() => shiftMonth(-1)} style={{ padding: 6 }}>
@@ -376,14 +441,22 @@ export function StreakCalendarModal({
                 <Icon name="chevron-right" size={18} color={palette.ink} />
               </Pressable>
             </View>
-            <Pressable onPress={() => shiftYear(1)} style={[s.navPill, { borderColor: palette.border }]}>
-              <Text style={{ fontSize: 11, fontWeight: "700", color: palette.muted }}>{cursor.year + 1} »</Text>
+            <Pressable
+              onPress={() => shiftYear(1)}
+              style={[s.navPill, { borderColor: palette.border }]}
+            >
+              <Text style={{ fontSize: 11, fontWeight: "700", color: palette.muted }}>
+                {cursor.year + 1} »
+              </Text>
             </Pressable>
           </View>
 
           <View style={s.weekRow}>
             {WEEKDAYS_SUN.map((d) => (
-              <Text key={d} style={[s.weekdayLabel, { flex: 1, textAlign: "center", color: palette.muted }]}>
+              <Text
+                key={d}
+                style={[s.weekdayLabel, { flex: 1, textAlign: "center", color: palette.muted }]}
+              >
                 {d}
               </Text>
             ))}
@@ -408,14 +481,19 @@ export function StreakCalendarModal({
                           style={[
                             s.connectorBar,
                             {
-                              height: 32,
-                              backgroundColor: isDark ? "#E0752D" : "#F18C3D",
+                              height: 34,
+                              backgroundColor: isDark ? "#FF8424" : "#FF922B",
                               left: prevActive ? 0 : 3,
                               right: nextActive ? 0 : 3,
                               borderTopLeftRadius: prevActive ? 0 : 999,
                               borderBottomLeftRadius: prevActive ? 0 : 999,
                               borderTopRightRadius: nextActive ? 0 : 999,
                               borderBottomRightRadius: nextActive ? 0 : 999,
+                              borderColor: "#FFD44A",
+                              borderTopWidth: 2,
+                              borderBottomWidth: 2,
+                              borderLeftWidth: prevActive ? 0 : 2,
+                              borderRightWidth: nextActive ? 0 : 2,
                             },
                           ]}
                         />
@@ -428,7 +506,10 @@ export function StreakCalendarModal({
                             : isSelected
                               ? { backgroundColor: palette.sageMist }
                               : undefined,
-                          cell.isToday && { borderWidth: 2, borderColor: "#FFE89A" },
+                          cell.isToday && !cell.active && {
+                            borderWidth: 1.5,
+                            borderColor: "#FFAA33",
+                          },
                         ]}
                       >
                         <Text
@@ -490,7 +571,7 @@ const s = StyleSheet.create({
     justifyContent: "space-between",
     gap: 10,
   },
-  streakText: { fontSize: 14, fontWeight: "700" },
+  streakText: { fontSize: 15, fontWeight: "800" },
   expandBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -513,7 +594,7 @@ const s = StyleSheet.create({
   },
   connectorBar: {
     position: "absolute",
-    height: 30,
+    height: 32,
   },
   dayCircle: {
     width: 30,
@@ -541,13 +622,43 @@ const s = StyleSheet.create({
   modalCard: {
     borderWidth: 1,
     borderRadius: 24,
-    padding: 20,
-    gap: 16,
+    padding: 18,
+    gap: 14,
     width: "100%",
     maxWidth: 460,
     alignSelf: "center",
+    overflow: "hidden",
   },
-  modalTitle: { fontFamily: serif, fontSize: 22, fontWeight: "700" },
+  streakBanner: {
+    margin: -18,
+    marginBottom: 4,
+    paddingHorizontal: 22,
+    paddingVertical: 20,
+    backgroundColor: "#C87000",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+  },
+  bannerNum: {
+    fontSize: 42,
+    lineHeight: 46,
+    fontWeight: "800",
+    color: "#FFFFFF",
+    fontVariant: ["tabular-nums"],
+  },
+  bannerSub: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#FFF4D2",
+  },
+  bannerClose: {
+    position: "absolute",
+    top: 12,
+    right: 12,
+    padding: 8,
+    borderRadius: 999,
+    backgroundColor: "rgba(0,0,0,0.22)",
+  },
   navRow: {
     flexDirection: "row",
     alignItems: "center",

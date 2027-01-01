@@ -2,21 +2,21 @@
 
 Grounded everyday wellness with private, on-device expression checks, guided micro-activities, local check-in streaks & micro-journaling, Spotify suggestions, Expert-Led Circles, and Multi-User Mood Rooms.
 
-## Download for Android (v1.1.0)
+## Download for Android (v1.2.0)
 
 - **Latest release page:** https://github.com/dhruvchaudhary20/moxie/releases/latest
-- **Direct APK download (`v1.1.0`, Android 7.0+):** https://github.com/dhruvchaudhary20/moxie/releases/download/v1.1.0/Moxie-v1.1.0.apk
+- **Direct APK download (`v1.2.0`, Android 7.0+):** https://github.com/dhruvchaudhary20/moxie/releases/download/v1.2.0/Moxie-v1.2.0.apk
 
 ## Three Connected Surfaces
 
-1. **Android / iOS App (`Moxie v1.1.0`):** On-device expression scan, 8 active monitored activities, connected Sunday-start streak calendar, Spotify-first music & ambient noises, Guide Circles (text/video/image/FAQ + smart search), Community Inbox with silent toggle, E2EE 1-on-1 peer chat, email/phone signup with global country flag picker, Guide credential upload onboarding, Privacy Policy, and Help & Support tickets.
+1. **Android / iOS App (`Moxie v1.2.0`):** On-device expression scan, 8 active monitored activities, connected Sunday-start Duolingo-style streak calendar with animated fireball, Day/Month/Year DOB dropdowns, preset + 1:1 cropped profile avatars, Spotify-first collapsible music player, Guide Circles (text/video/image/FAQ + smart search), staggered shimmer Community loading, Community Inbox with silent toggle, E2EE 1-on-1 peer chat, Privacy Policy, and Help & Support tickets.
 2. **Standalone Website (`moxie-web`):** Static export built with `npm run build:web` (`dist/`) and configured in `render.yaml` as a separate Render Static Site talking to `https://moxie-api-otep.onrender.com`.
-3. **Server Admin Dashboard (`/admin`):** Served at `https://moxie-api-otep.onrender.com/admin` — Guide credential PDF/photo review queue, user & database explorer, E2EE-aware chat monitoring & clear controls, customer support tickets, and audit logs. Protected by `ADMIN_EMAIL` / `ADMIN_PASSWORD` env vars plus double-confirmation + live Admin ID/password re-verification for sensitive mutations.
+3. **Server Admin Dashboard (`/admin`):** Served at `https://moxie-api-otep.onrender.com/admin` — first-time login uses `ADMIN_USER` / `ADMIN_PASS` and immediately requires creating your real admin account (username, strong password, email & mobile verification), permanently retiring the default bootstrap account. Supports multiple admins, Guide credential PDF/photo review, user & database explorer, E2EE-aware chat monitoring & clearing, customer support tickets, and audit logs.
 
 ### Required Server Env Vars (Render `moxie-api`)
 - `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` (already configured)
-- `ADMIN_EMAIL`, `ADMIN_PASSWORD` (set in Render Dashboard to unlock `/admin`)
-- Optional email/SMS OTP providers: `RESEND_API_KEY`, `EMAIL_FROM`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`
+- Optional email OTP provider: **`BREVO_API_KEY`** + `EMAIL_FROM` (recommended free tier: 300 emails/day) or `RESEND_API_KEY` + `EMAIL_FROM`
+- Optional SMS OTP provider: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` (or Firebase Phone Auth)
 
 ### Install notes
 - Allow **Install unknown apps** once if prompted by Android.

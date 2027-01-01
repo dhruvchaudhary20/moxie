@@ -49,6 +49,7 @@ import {
   GlowingFireball,
   StreakCalendarModal,
 } from "./src/components/StreakCalendar";
+import { AvatarView } from "./src/components/AvatarView";
 import { api, apiBase, ApiError, type UserProfile } from "./src/services/api";
 import { clearSession, getSession } from "./src/services/session";
 import { ThemeProvider, useTheme } from "./src/theme";
@@ -122,7 +123,7 @@ function TabSlideTransition({
 
 const DOCK_BAR_H = 66;
 const NOTCH_HALF = 40;
-const NOTCH_DEPTH = 26;
+const NOTCH_DEPTH = 17;
 const PEBBLE_W = 58;
 const PEBBLE_H = 44;
 
@@ -254,7 +255,7 @@ function MobileNavDock({
             style={[
               s.notchSvgLayer,
               {
-                top: -16,
+                top: -8,
                 width: wideW,
                 height: DOCK_BAR_H + bottomInset + 24,
                 opacity: readyOpacity,
@@ -560,13 +561,6 @@ function Moxie() {
       live = false;
     };
   }, []);
-
-  const userInitials = (currentUser?.name ?? "")
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? "")
-    .join("");
 
   useEffect(() => {
     scroll.current?.scrollTo({ y: 0, animated: false });
@@ -945,17 +939,30 @@ function Moxie() {
                 onPress={() => setScreen("account")}
               >
                 {currentUser ? (
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: "700",
-                      color: isDark ? "#14110E" : "#FFFBF0",
-                    }}
-                  >
-                    {isWide
-                      ? `${userInitials || "M"}  ${currentUser.name.split(" ")[0]}`
-                      : userInitials || "M"}
-                  </Text>
+                  isWide ? (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                      <AvatarView
+                        name={currentUser.name}
+                        avatarUrl={currentUser.avatarUrl}
+                        size={26}
+                      />
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: "700",
+                          color: isDark ? "#14110E" : "#FFFBF0",
+                        }}
+                      >
+                        {currentUser.name.split(" ")[0]}
+                      </Text>
+                    </View>
+                  ) : (
+                    <AvatarView
+                      name={currentUser.name}
+                      avatarUrl={currentUser.avatarUrl}
+                      size={36}
+                    />
+                  )
                 ) : (
                   <Icon name="user" size={18} color={palette.ink} />
                 )}
@@ -2570,7 +2577,7 @@ const s = StyleSheet.create({
   },
   pebblePod: {
     position: "absolute",
-    top: -32,
+    top: -17,
     left: 0,
     width: PEBBLE_W,
     height: PEBBLE_H + 4,

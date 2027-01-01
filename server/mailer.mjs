@@ -1,28 +1,69 @@
 /**
- * Optional email (Resend), SMS (Twilio), and Expo Push delivery helpers.
+ * Optional email (Brevo primary, Resend fallback), SMS (Twilio), and Expo Push helpers.
  * Never fakes delivery — reports `{ delivered: false, reason }` honestly when
  * provider environment variables are not configured on the server.
  */
 
 export async function sendEmail({ to, subject, text, html, fetchImpl = fetch }) {
-  const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM || "Moxie <onboarding@resend.dev>";
-  if (!apiKey) return { delivered: false, reason: "email_not_configured" };
-  try {
-    const res = await fetchImpl("https://api.resend.com/emails", {
-      method: "POST",
-      signal: AbortSignal.timeout(10000),
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ from, to: [to], subject, text, html }),
-    });
-    if (!res.ok) return { delivered: false, reason: `resend_${res.status}` };
-    return { delivered: true };
-  } catch {
-    return { delivered: false, reason: "network_error" };
+  const fromRaw = process.env.EMAIL_FROM || "Moxie <no-reply@moxie.app>";
+  const fromMatch = fromRaw.match(/^(.*?)<([^>]+)>$/);
+  const fromName = fromMatch ? fromMatch[1].trim() || "Moxie" : "Moxie";
+  const fromEmail = fromMatch ? fromMatch[2].trim() : fromRaw.trim();
+
+  // Primary: Brevo Transactional Email API (300 free emails/day)
+  const brevoKey = process.env.BREVO_API_KEY;
+  if (brevoKey) {
+    try {
+      const res = await fetchImpl("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        signal: AbortSignal.timeout(10000),
+        headers: {
+          "api-key": brevoKey,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          sender: { name: fromName, email: fromEmail },
+          to: [{ email: to }],
+          subject,
+          textContent: text,
+          ...(html ? { htmlContent: html } : {}),
+        }),
+      });
+      if (!res.ok) return { delivered: false, reason: `brevo_${res.status}` };
+      return { delivered: true, provider: "brevo" };
+    } catch {
+      return { delivered: false, reason: "brevo_network_error" };
+    }
   }
+
+  // Fallback: Resend API
+  const resendKey = process.env.RESEND_API_KEY;
+  if (resendKey) {
+    try {
+      const res = await fetchImpl("https://api.resend.com/emails", {
+        method: "POST",
+        signal: AbortSignal.timeout(10000),
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: fromRaw,
+          to: [to],
+          subject,
+          text,
+          ...(html ? { html } : {}),
+        }),
+      });
+      if (!res.ok) return { delivered: false, reason: `resend_${res.status}` };
+      return { delivered: true, provider: "resend" };
+    } catch {
+      return { delivered: false, reason: "resend_network_error" };
+    }
+  }
+
+  return { delivered: false, reason: "email_not_configured" };
 }
 
 export async function sendSms({ to, body, fetchImpl = fetch }) {
@@ -47,7 +88,7 @@ export async function sendSms({ to, body, fetchImpl = fetch }) {
       },
     );
     if (!res.ok) return { delivered: false, reason: `twilio_${res.status}` };
-    return { delivered: true };
+    return { delivered: true, provider: "twilio" };
   } catch {
     return { delivered: false, reason: "network_error" };
   }

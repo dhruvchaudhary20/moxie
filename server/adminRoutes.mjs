@@ -3,24 +3,25 @@ import { fileURLToPath } from "node:url";
 import {
   createHash,
   randomBytes,
+  randomInt,
   randomUUID,
-  timingSafeEqual,
 } from "node:crypto";
 import { roleIds } from "../shared/community.mjs";
-import { isSyntheticEmail } from "../shared/validation.mjs";
+import {
+  isSyntheticEmail,
+  normalizePhoneE164,
+  passwordValidationError,
+} from "../shared/validation.mjs";
 
 const ADMIN_SESSION_TTL_MS = 12 * 3600000;
+const OTP_TTL_MS = 15 * 60000;
 const ADMIN_DIR = fileURLToPath(new URL("./admin/", import.meta.url));
 const sha256 = (value) => createHash("sha256").update(String(value)).digest("hex");
 
-function safeEqualText(a, b) {
-  if (typeof a !== "string" || typeof b !== "string") return false;
-  const ha = Buffer.from(sha256(a), "hex");
-  const hb = Buffer.from(sha256(b), "hex");
-  return ha.length === hb.length && timingSafeEqual(ha, hb);
-}
-
 const ADMIN_TABLES = {
+  admins: {
+    sql: "SELECT id, username, email, phone, email_verified, phone_verified, is_bootstrap, must_create_admin, created, last_login_at FROM admins ORDER BY created DESC LIMIT 100",
+  },
   users: {
     sql: "SELECT id, email, phone, name, role, specialty, verification_status, is_verified_guide, email_verified, phone_verified, dob, gender, notifications_silent, created FROM users ORDER BY created DESC LIMIT 200",
   },
@@ -70,6 +71,26 @@ const STATIC_ASSETS = new Map([
   ["/admin/logo.png", { file: "logo.png", type: "image/png" }],
 ]);
 
+const sanitizeAdmin = (a) => ({
+  id: a.id,
+  username: a.username,
+  email: a.email || null,
+  phone: a.phone || null,
+  emailVerified: Boolean(a.email_verified),
+  phoneVerified: Boolean(a.phone_verified),
+  isBootstrap: Boolean(a.is_bootstrap),
+  mustCreateAdmin: Boolean(a.must_create_admin),
+  created: a.created,
+  lastLoginAt: a.last_login_at || null,
+});
+
+const normalizeAdminUsername = (raw) => {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!/^[A-Za-z0-9._-]{3,32}$/.test(trimmed)) return null;
+  return trimmed;
+};
+
 export function createAdminHandler({
   db,
   clock,
@@ -77,36 +98,36 @@ export function createAdminHandler({
   limit,
   readJson,
   notifyUser,
-  adminEmail = process.env.ADMIN_EMAIL,
-  adminPassword = process.env.ADMIN_PASSWORD,
+  hashPassword,
+  verifyPassword,
+  sendEmail,
+  sendSms,
 }) {
   const one = (sql, ...args) => db.one(sql, ...args);
   const all = (sql, ...args) => db.all(sql, ...args);
   const run = (sql, ...args) => db.run(sql, ...args);
 
-  const configured = () =>
-    Boolean(adminEmail && String(adminEmail).trim() && adminPassword && String(adminPassword).length >= 6);
-
-  const checkCreds = (email, password) => {
-    if (!configured())
-      fail(
-        503,
-        "Admin console is not configured. Set ADMIN_EMAIL and ADMIN_PASSWORD on the server.",
-      );
-    const okEmail = safeEqualText(
-      String(email || "").trim().toLowerCase(),
-      String(adminEmail).trim().toLowerCase(),
-    );
-    const okPass = safeEqualText(String(password || ""), String(adminPassword));
-    return okEmail && okPass;
+  const findAdmin = async (identifier) => {
+    const raw = String(identifier || "").trim();
+    if (!raw) return null;
+    if (raw.includes("@")) {
+      return await one("SELECT * FROM admins WHERE lower(email)=?", raw.toLowerCase());
+    }
+    return await one("SELECT * FROM admins WHERE lower(username)=?", raw.toLowerCase());
   };
 
-  const requireHeavyConfirm = (data) => {
+  const requireHeavyConfirm = (activeAdmin, data) => {
     if (data?.confirmPhrase !== "CONFIRM") {
       fail(400, "Type CONFIRM to complete the second confirmation step.");
     }
-    if (!checkCreds(data?.adminEmail, data?.adminPassword)) {
-      fail(403, "Admin ID and password re-verification failed.");
+    const idInput = String(data?.adminUsername || data?.adminEmail || "").trim().toLowerCase();
+    const matchUsername = activeAdmin.username.toLowerCase() === idInput;
+    const matchEmail = activeAdmin.email && activeAdmin.email.toLowerCase() === idInput;
+    if (!matchUsername && !matchEmail) {
+      fail(403, "Re-entered Admin username did not match your session.");
+    }
+    if (!verifyPassword(String(data?.adminPassword || ""), activeAdmin.password_hash)) {
+      fail(403, "Admin password re-verification failed.");
     }
   };
 
@@ -126,8 +147,7 @@ export function createAdminHandler({
   return async function handleAdmin(req, res, url, send, ip) {
     const path = url.pathname;
 
-    // Serve static Admin Dashboard files cleanly
-    if (STATIC_ASSETS.has(path) && req.method === "GET") {
+    if (STATIC_ASSETS.has(path) && (req.method === "GET" || req.method === "HEAD")) {
       const asset = STATIC_ASSETS.get(path);
       try {
         const content = readFileSync(`${ADMIN_DIR}${asset.file}`);
@@ -139,7 +159,7 @@ export function createAdminHandler({
           "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'self';",
         );
         res.writeHead(200);
-        res.end(content);
+        res.end(req.method === "HEAD" ? undefined : content);
         return true;
       } catch {
         fail(404, "Admin asset missing.");
@@ -149,36 +169,44 @@ export function createAdminHandler({
     if (!path.startsWith("/api/admin/")) return false;
 
     if (path === "/api/admin/status" && req.method === "GET") {
-      send(200, { configured: configured(), storage: db.kind });
+      const bootstrapLeft = await one(
+        "SELECT 1 FROM admins WHERE is_bootstrap=1 LIMIT 1",
+      );
+      send(200, {
+        configured: true,
+        needsFirstAdminSetup: Boolean(bootstrapLeft),
+        storage: db.kind,
+      });
       return true;
     }
 
     if (path === "/api/admin/login" && req.method === "POST") {
-      limit(`adminLogin:${ip}`, 12, 900000);
+      limit(`adminLogin:${ip}`, 15, 900000);
       const data = await readJson(req);
-      if (!checkCreds(data.email, data.password))
-        fail(401, "Invalid admin ID or password.");
+      const identifier = data.username ?? data.email;
+      const adminRow = await findAdmin(identifier);
+      if (!adminRow || !verifyPassword(String(data.password || ""), adminRow.password_hash)) {
+        fail(401, "Invalid admin username or password.");
+      }
       const token = randomBytes(32).toString("hex");
       const now = clock();
       await run("DELETE FROM admin_sessions WHERE session_until<=?", now);
       await run(
         "INSERT INTO admin_sessions(token_hash,admin_email,session_until,created) VALUES(?,?,?,?)",
         sha256(token),
-        String(adminEmail).trim().toLowerCase(),
+        adminRow.username,
         now + ADMIN_SESSION_TTL_MS,
         now,
       );
+      await run("UPDATE admins SET last_login_at=? WHERE id=?", now, adminRow.id);
       await audit(
-        String(adminEmail).trim().toLowerCase(),
+        adminRow.username,
         "admin_login",
         "session",
-        "admin",
+        adminRow.username,
         `Signed in from ${ip}`,
       );
-      send(200, {
-        token,
-        admin: { email: String(adminEmail).trim().toLowerCase() },
-      });
+      send(200, { token, admin: sanitizeAdmin(adminRow) });
       return true;
     }
 
@@ -195,13 +223,206 @@ export function createAdminHandler({
         sha256(tokenStr),
         clock(),
       ));
-    if (!session) fail(401, "Admin sign-in required.");
-    const actor = session.admin_email;
+    const activeAdmin =
+      session &&
+      (await one(
+        "SELECT * FROM admins WHERE lower(username)=?",
+        String(session.admin_email).toLowerCase(),
+      ));
+    if (!activeAdmin) fail(401, "Admin sign-in required.");
+    const actor = activeAdmin.username;
     limit(`admin:${actor}`, 240, 60000);
 
     if (path === "/api/admin/logout" && req.method === "POST") {
       await run("DELETE FROM admin_sessions WHERE token_hash=?", sha256(tokenStr));
       send(200, { loggedOut: true });
+      return true;
+    }
+
+    if (path === "/api/admin/me" && req.method === "GET") {
+      send(200, { admin: sanitizeAdmin(activeAdmin) });
+      return true;
+    }
+
+    // Mandatory first-time replacement of bootstrap ADMIN_USER / ADMIN_PASS
+    if (path === "/api/admin/setup-first" && req.method === "POST") {
+      if (!activeAdmin.must_create_admin) {
+        fail(400, "First-time admin setup is already complete.");
+      }
+      const data = await readJson(req);
+      const username = normalizeAdminUsername(data.username);
+      if (!username || username.toUpperCase() === "ADMIN_USER") {
+        fail(400, "Choose a real username (3–32 chars, not ADMIN_USER).");
+      }
+      const pErr = passwordValidationError(data.password);
+      if (pErr) fail(400, pErr);
+      const email =
+        typeof data.email === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())
+          ? data.email.trim().toLowerCase()
+          : null;
+      if (!email) fail(400, "Enter a valid admin email address.");
+      const phone = normalizePhoneE164(data.phone);
+      if (!phone) fail(400, "Enter a valid admin mobile number with country code.");
+
+      const newId = randomUUID();
+      const now = clock();
+      await run(
+        "INSERT INTO admins(id,username,password_hash,email,phone,email_verified,phone_verified,is_bootstrap,must_create_admin,created,last_login_at) VALUES(?,?,?,?,?,0,0,0,0,?,?)",
+        newId,
+        username,
+        hashPassword(data.password),
+        email,
+        phone,
+        now,
+        now,
+      );
+      // Disable & remove bootstrap ADMIN_USER permanently once real admin exists!
+      await run("DELETE FROM admins WHERE is_bootstrap=1");
+      await run(
+        "UPDATE admin_sessions SET admin_email=? WHERE token_hash=?",
+        username,
+        sha256(tokenStr),
+      );
+      await audit(
+        username,
+        "admin_bootstrap_replaced",
+        "admin",
+        newId,
+        "Replaced default ADMIN_USER with real admin account.",
+      );
+      const createdAdmin = await one("SELECT * FROM admins WHERE id=?", newId);
+      send(201, { admin: sanitizeAdmin(createdAdmin) });
+      return true;
+    }
+
+    // Lock dashboard mutations until bootstrap admin creates a real admin account
+    if (activeAdmin.must_create_admin) {
+      fail(403, "Create your personal admin account first before managing data.");
+    }
+
+    // Admin email / phone OTP verification
+    if (path === "/api/admin/me/verify/send" && req.method === "POST") {
+      const data = await readJson(req);
+      const channel = data.channel === "sms" ? "sms" : "email";
+      const destination =
+        channel === "sms" ? activeAdmin.phone : activeAdmin.email;
+      if (!destination) {
+        fail(400, `Add a ${channel === "sms" ? "mobile number" : "email"} to this admin account first.`);
+      }
+      const code = String(randomInt(100000, 1000000));
+      const now = clock();
+      await run(
+        "UPDATE admin_otps SET consumed=1 WHERE admin_id=? AND channel=? AND consumed=0",
+        activeAdmin.id,
+        channel,
+      );
+      await run(
+        "INSERT INTO admin_otps(id,admin_id,channel,destination,code_hash,expires_at,attempts,consumed,created) VALUES(?,?,?,?,?,?,0,0,?)",
+        randomUUID(),
+        activeAdmin.id,
+        channel,
+        destination,
+        sha256(`${activeAdmin.id}:${channel}:${code}`),
+        now + OTP_TTL_MS,
+        now,
+      );
+      const msg = `Your Moxie Admin verification code is ${code}. Expires in 15 minutes.`;
+      const delivery =
+        channel === "email"
+          ? await sendEmail({ to: destination, subject: "Verify Moxie Admin Email", text: msg })
+          : await sendSms({ to: destination, body: msg });
+      const devExpose = !delivery.delivered && process.env.NODE_ENV !== "production";
+      send(200, {
+        sent: true,
+        delivered: delivery.delivered,
+        reason: delivery.reason || null,
+        channel,
+        ...(devExpose ? { devCode: code } : {}),
+      });
+      return true;
+    }
+
+    if (path === "/api/admin/me/verify/confirm" && req.method === "POST") {
+      const data = await readJson(req);
+      const channel = data.channel === "sms" ? "sms" : "email";
+      const code = String(data.code || "").trim();
+      const otpRow = await one(
+        "SELECT * FROM admin_otps WHERE admin_id=? AND channel=? AND consumed=0 AND expires_at>? ORDER BY created DESC LIMIT 1",
+        activeAdmin.id,
+        channel,
+        clock(),
+      );
+      if (!otpRow || otpRow.attempts >= 5) fail(400, "Invalid or expired code.");
+      if (otpRow.code_hash !== sha256(`${activeAdmin.id}:${channel}:${code}`)) {
+        await run("UPDATE admin_otps SET attempts=attempts+1 WHERE id=?", otpRow.id);
+        fail(400, "Incorrect verification code.");
+      }
+      await run("UPDATE admin_otps SET consumed=1 WHERE id=?", otpRow.id);
+      await run(
+        channel === "sms"
+          ? "UPDATE admins SET phone_verified=1 WHERE id=?"
+          : "UPDATE admins SET email_verified=1 WHERE id=?",
+        activeAdmin.id,
+      );
+      await audit(actor, `admin_verify_${channel}`, "admin", activeAdmin.id, "Verified contact");
+      const updated = await one("SELECT * FROM admins WHERE id=?", activeAdmin.id);
+      send(200, { admin: sanitizeAdmin(updated) });
+      return true;
+    }
+
+    // Multi-Admin Management
+    if (path === "/api/admin/admins" && req.method === "GET") {
+      const rows = await all("SELECT * FROM admins ORDER BY created ASC");
+      send(200, { admins: rows.map(sanitizeAdmin) });
+      return true;
+    }
+
+    if (path === "/api/admin/admins" && req.method === "POST") {
+      const data = await readJson(req);
+      requireHeavyConfirm(activeAdmin, data);
+      const username = normalizeAdminUsername(data.username);
+      if (!username || username.toUpperCase() === "ADMIN_USER") {
+        fail(400, "Choose a valid username (3–32 chars, not ADMIN_USER).");
+      }
+      const pErr = passwordValidationError(data.password);
+      if (pErr) fail(400, pErr);
+      const email =
+        typeof data.email === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())
+          ? data.email.trim().toLowerCase()
+          : null;
+      if (!email) fail(400, "Enter a valid email address.");
+      const phone = normalizePhoneE164(data.phone);
+      if (!phone) fail(400, "Enter a valid mobile number with country code.");
+      if (await one("SELECT id FROM admins WHERE lower(username)=?", username.toLowerCase())) {
+        fail(409, "That admin username already exists.");
+      }
+      const id = randomUUID();
+      await run(
+        "INSERT INTO admins(id,username,password_hash,email,phone,email_verified,phone_verified,is_bootstrap,must_create_admin,created) VALUES(?,?,?,?,?,0,0,0,0,?)",
+        id,
+        username,
+        hashPassword(data.password),
+        email,
+        phone,
+        clock(),
+      );
+      await audit(actor, "admin_create", "admin", id, `Created admin ${username}`);
+      send(201, { admin: sanitizeAdmin(await one("SELECT * FROM admins WHERE id=?", id)) });
+      return true;
+    }
+
+    const adminDelMatch = path.match(/^\/api\/admin\/admins\/([a-f0-9-]{36})$/);
+    if (adminDelMatch && req.method === "DELETE") {
+      const data = await readJson(req);
+      requireHeavyConfirm(activeAdmin, data);
+      const total = (await one("SELECT COUNT(*) AS c FROM admins")).c;
+      if (total <= 1) fail(400, "Cannot delete the last remaining admin account.");
+      const target = await one("SELECT username FROM admins WHERE id=?", adminDelMatch[1]);
+      if (!target) fail(404, "Admin not found.");
+      await run("DELETE FROM admins WHERE id=?", adminDelMatch[1]);
+      await run("DELETE FROM admin_sessions WHERE lower(admin_email)=?", target.username.toLowerCase());
+      await audit(actor, "admin_delete", "admin", adminDelMatch[1], `Removed ${target.username}`);
+      send(200, { deleted: true });
       return true;
     }
 
@@ -236,7 +457,7 @@ export function createAdminHandler({
       );
       send(200, {
         storage: db.kind,
-        admin: { email: actor },
+        admin: sanitizeAdmin(activeAdmin),
         counts: {
           users: usersCount.c,
           pendingGuides: pendingGuides.c,
@@ -324,7 +545,7 @@ export function createAdminHandler({
       const decision = data.decision;
       if (decision !== "verified" && decision !== "rejected")
         fail(400, "Decision must be 'verified' or 'rejected'.");
-      requireHeavyConfirm(data);
+      requireHeavyConfirm(activeAdmin, data);
       const userId = reviewMatch[1];
       const appRow = await one(
         "SELECT * FROM guide_applications WHERE user_id=?",
@@ -408,13 +629,13 @@ export function createAdminHandler({
     const userModMatch = path.match(/^\/api\/admin\/users\/([a-f0-9-]{36})$/);
     if (userModMatch && req.method === "PATCH") {
       const data = await readJson(req);
-      requireHeavyConfirm(data);
+      requireHeavyConfirm(activeAdmin, data);
       const userId = userModMatch[1];
       const existing = await one("SELECT * FROM users WHERE id=?", userId);
       if (!existing) fail(404, "User not found.");
       const nextName =
         typeof data.name === "string" && data.name.trim()
-          ? data.name.trim().slice(0, 30)
+          ? data.name.trim().slice(0, 40)
           : existing.name;
       const nextRole =
         typeof data.role === "string" && roleIds.includes(data.role)
@@ -464,7 +685,7 @@ export function createAdminHandler({
 
     if (userModMatch && req.method === "DELETE") {
       const data = await readJson(req);
-      requireHeavyConfirm(data);
+      requireHeavyConfirm(activeAdmin, data);
       const userId = userModMatch[1];
       const existing = await one("SELECT name FROM users WHERE id=?", userId);
       if (!existing) fail(404, "User not found.");
@@ -509,7 +730,7 @@ export function createAdminHandler({
 
     if (path === "/api/admin/chats/clear" && req.method === "POST") {
       const data = await readJson(req);
-      requireHeavyConfirm(data);
+      requireHeavyConfirm(activeAdmin, data);
       const scope = data.scope;
       const targetId = data.targetId;
       let cleared = 0;

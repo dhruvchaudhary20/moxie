@@ -374,13 +374,15 @@ export function computeStreak(
   checkIns: CheckInEntry[],
   today = new Date(),
 ): number {
-  const moodDays = new Set(
-    checkIns.filter((entry) => Boolean(entry.mood)).map((entry) => entry.date),
+  const activeDays = new Set(
+    checkIns
+      .filter((entry) => Boolean(entry.mood || entry.activityId || entry.journal?.trim()))
+      .map((entry) => entry.date),
   );
-  if (moodDays.size === 0) return 0;
+  if (activeDays.size === 0) return 0;
   let offset = 0;
   const todayKey = localDateKey(today);
-  if (!moodDays.has(todayKey)) offset = 1;
+  if (!activeDays.has(todayKey)) offset = 1;
   let streak = 0;
   for (; offset < 366; offset++) {
     const day = new Date(
@@ -388,7 +390,7 @@ export function computeStreak(
       today.getMonth(),
       today.getDate() - offset,
     );
-    if (moodDays.has(localDateKey(day))) streak++;
+    if (activeDays.has(localDateKey(day))) streak++;
     else break;
   }
   return streak;
