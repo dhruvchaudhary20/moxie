@@ -23,6 +23,7 @@ import { getOrCreateKeyPair } from "./services/e2ee";
 import { clearSession, getSession, saveSession } from "./services/session";
 import { CountryPickerButton, type CountryOption } from "./components/CountryPicker";
 import { PasswordField } from "./components/PasswordField";
+import { OtpCodeInput } from "./components/OtpCodeInput";
 import { DobPicker } from "./components/DobPicker";
 import { AvatarPicker } from "./components/AvatarPicker";
 import { AvatarView } from "./components/AvatarView";
@@ -161,6 +162,7 @@ export function AccountScreen({
   // Verification OTP state
   const [verifyChannel, setVerifyChannel] = useState<"email" | "sms" | null>(null);
   const [verifyCode, setVerifyCode] = useState("");
+  const [otpStatus, setOtpStatus] = useState<"idle" | "error" | "success">("idle");
 
   // Guide re-apply state
   const [showGuideApply, setShowGuideApply] = useState(false);
@@ -447,37 +449,41 @@ export function AccountScreen({
                 <Text style={[s.label, { color: palette.ink }]}>
                   Enter 6-digit {verifyChannel === "email" ? "email" : "SMS"} code
                 </Text>
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  <View style={[inputWrapStyle, { flex: 1 }]}>
-                    <TextInput
-                      placeholder="123456"
-                      placeholderTextColor={palette.muted}
-                      value={verifyCode}
-                      onChangeText={setVerifyCode}
-                      keyboardType="number-pad"
-                      maxLength={6}
-                      style={[s.inputInner, { color: palette.ink }]}
-                    />
-                  </View>
-                  <Button
-                    compact
-                    title="Confirm"
-                    disabled={busy || verifyCode.trim().length < 6}
-                    onPress={() =>
-                      void runAction("Verifying…", async () => {
+                <OtpCodeInput
+                  value={verifyCode}
+                  status={otpStatus}
+                  onChange={(next) => {
+                    setVerifyCode(next);
+                    if (otpStatus !== "idle") setOtpStatus("idle");
+                  }}
+                />
+                <Button
+                  compact
+                  title={busy ? "Verifying…" : "Confirm code"}
+                  disabled={busy || verifyCode.trim().length < 6}
+                  onPress={() =>
+                    void runAction("Verifying…", async () => {
+                      try {
                         const updated = await api<UserProfile>("/api/me/verify/confirm", {
                           method: "POST",
                           token,
                           body: { channel: verifyChannel, code: verifyCode.trim() },
                         });
-                        onAuthChange(updated);
-                        setVerifyChannel(null);
-                        setVerifyCode("");
-                        setNotice("Verified!");
-                      })
-                    }
-                  />
-                </View>
+                        setOtpStatus("success");
+                        setTimeout(() => {
+                          onAuthChange(updated);
+                          setVerifyChannel(null);
+                          setVerifyCode("");
+                          setOtpStatus("idle");
+                          setNotice("Verified!");
+                        }, 650);
+                      } catch (err) {
+                        setOtpStatus("error");
+                        throw err;
+                      }
+                    })
+                  }
+                />
               </View>
             )}
 
@@ -1191,17 +1197,17 @@ export function AccountScreen({
             />
           ) : (
             <>
-              <View style={inputWrapStyle}>
-                <TextInput
-                  placeholder="6-digit reset code"
-                  placeholderTextColor={palette.muted}
-                  value={resetCode}
-                  onChangeText={setResetCode}
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  style={[s.inputInner, { color: palette.ink }]}
-                />
-              </View>
+              <Text style={[s.label, { color: palette.ink }]}>
+                Enter 6-digit reset code
+              </Text>
+              <OtpCodeInput
+                value={resetCode}
+                status={otpStatus}
+                onChange={(next) => {
+                  setResetCode(next);
+                  if (otpStatus !== "idle") setOtpStatus("idle");
+                }}
+              />
               <PasswordField
                 value={newPassword}
                 onChangeText={setNewPassword}

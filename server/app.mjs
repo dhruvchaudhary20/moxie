@@ -570,8 +570,35 @@ export function createApi({
   };
 
   const createAndDeliverOtp = async ({ user, channel, destination, purpose }) => {
-    const code = generateOtp();
+    const generated = generateOtp();
     const now = clock();
+
+    const subject =
+      purpose === "reset"
+        ? "Reset your Moxie password"
+        : "Verify your Moxie email";
+    const msg =
+      purpose === "reset"
+        ? `Your Moxie password reset code is ${generated}. It expires in 15 minutes.`
+        : `Your Moxie verification code is ${generated}. It expires in 15 minutes.`;
+
+    const delivery =
+      channel === "email"
+        ? await sendEmail({ to: destination, subject, text: msg })
+        : await sendSms({ to: destination, body: msg });
+
+    // Optional private server-only env fallback when live provider isn't configured yet.
+    const envFallback =
+      !delivery.delivered
+        ? channel === "email"
+          ? process.env.FALLBACK_EMAIL_OTP
+          : process.env.FALLBACK_SMS_OTP
+        : null;
+    const activeCode =
+      typeof envFallback === "string" && /^\d{6}$/.test(envFallback.trim())
+        ? envFallback.trim()
+        : generated;
+
     await run(
       "UPDATE verification_codes SET consumed=1 WHERE user_id=? AND channel=? AND purpose=? AND consumed=0",
       user.id,
@@ -585,33 +612,21 @@ export function createApi({
       channel,
       destination,
       purpose,
-      hash(`${user.id}:${purpose}:${code}`),
+      hash(`${user.id}:${purpose}:${activeCode}`),
       now + OTP_TTL_MS,
       now,
     );
 
-    const subject =
-      purpose === "reset"
-        ? "Reset your Moxie password"
-        : "Verify your Moxie email";
-    const msg =
-      purpose === "reset"
-        ? `Your Moxie password reset code is ${code}. It expires in 15 minutes.`
-        : `Your Moxie verification code is ${code}. It expires in 15 minutes.`;
-
-    const delivery =
-      channel === "email"
-        ? await sendEmail({ to: destination, subject, text: msg })
-        : await sendSms({ to: destination, body: msg });
-
     const devExpose =
-      !delivery.delivered && process.env.NODE_ENV !== "production";
+      !delivery.delivered &&
+      !envFallback &&
+      process.env.NODE_ENV !== "production";
     return {
       sent: true,
       delivered: delivery.delivered,
       reason: delivery.reason || null,
       channel,
-      ...(devExpose ? { devCode: code } : {}),
+      ...(devExpose ? { devCode: activeCode } : {}),
     };
   };
 

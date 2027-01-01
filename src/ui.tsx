@@ -64,11 +64,33 @@ export function Icon({
 
 export function ThemeToggle({ compact = false }: { compact?: boolean }) {
   const { isDark, toggleTheme, palette } = useTheme();
+  const [spin] = useState(() => new Animated.Value(0));
+
+  const handlePress = () => {
+    spin.setValue(0);
+    Animated.timing(spin, {
+      toValue: 1,
+      duration: 540,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+    toggleTheme();
+  };
+
+  const rotate = spin.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0deg", "360deg"],
+  });
+  const scale = spin.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: [1, 1.24, 1],
+  });
+
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Switch to ${isDark ? "light" : "dark"} mode`}
-      onPress={toggleTheme}
+      onPress={handlePress}
       style={({ pressed }) => [
         {
           flexDirection: "row",
@@ -84,11 +106,13 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
         pressed && { opacity: 0.78 },
       ]}
     >
-      <Icon
-        name={isDark ? "sun" : "moon"}
-        size={15}
-        color={isDark ? palette.amber : palette.slate}
-      />
+      <Animated.View style={{ transform: [{ rotate }, { scale }] }}>
+        <Icon
+          name={isDark ? "sun" : "moon"}
+          size={15}
+          color={isDark ? palette.amber : palette.slate}
+        />
+      </Animated.View>
       {!compact && (
         <Text style={{ fontSize: 12, fontWeight: "700", color: palette.ink }}>
           {isDark ? "Light mode" : "Dark mode"}

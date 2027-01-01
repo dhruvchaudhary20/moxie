@@ -4,6 +4,7 @@ import {
   BackHandler,
   Easing,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -50,6 +51,7 @@ import {
   StreakCalendarModal,
 } from "./src/components/StreakCalendar";
 import { AvatarView } from "./src/components/AvatarView";
+import { WebLandingPage } from "./src/components/WebLandingPage";
 import { api, apiBase, ApiError, type UserProfile } from "./src/services/api";
 import { clearSession, getSession } from "./src/services/session";
 import { ThemeProvider, useTheme } from "./src/theme";
@@ -567,6 +569,15 @@ function Moxie() {
   const [activity, setActivity] = useState<Activity>(activities[0]);
   const [supportError, setSupportError] = useState("");
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [showLanding, setShowLanding] = useState(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") return false;
+    if (params.tab || params.view || params.invite || params.room) return false;
+    try {
+      return window.localStorage.getItem("moxie.landing.seen.v1") !== "1";
+    } catch {
+      return false;
+    }
+  });
   const preferences = usePreferences(currentUser?.id ?? null);
   const scroll = useRef<React.ElementRef<typeof ScrollView>>(null);
 
@@ -802,6 +813,21 @@ function Moxie() {
           />
         </Pressable>
       </HoverCard>
+    );
+  }
+
+  if (showLanding) {
+    return (
+      <WebLandingPage
+        onEnter={() => {
+          try {
+            window.localStorage.setItem("moxie.landing.seen.v1", "1");
+          } catch {
+            // ignore
+          }
+          setShowLanding(false);
+        }}
+      />
     );
   }
 

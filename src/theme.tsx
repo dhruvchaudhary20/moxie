@@ -4,16 +4,16 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
-import { useColorScheme } from "react-native";
+import { Animated, Easing, Platform, StyleSheet, useColorScheme } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 export type ThemeMode = "light" | "dark";
 
 export type Palette = {
   mode: ThemeMode;
-  // Core Moxie base
   ink: string;
   inkStrong: string;
   muted: string;
@@ -27,7 +27,6 @@ export type Palette = {
   surface: string;
   border: string;
   white: string;
-  // Rich mineral editorial accents (breaks up "all matcha" look!)
   terracotta: string;
   terracottaSoft: string;
   amber: string;
@@ -37,14 +36,11 @@ export type Palette = {
   plum: string;
   plumSoft: string;
   forest: string;
-  // Contrast anchor cards
   anchorBg: string;
   anchorText: string;
   anchorMuted: string;
-  // Feedback
   error: string;
   success: string;
-  // Activity & Mood soft tile tints
   tints: {
     walk: string;
     breathe: string;
@@ -184,6 +180,23 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     system === "dark" ? "dark" : "light",
   );
   const [hydrated, setHydrated] = useState(false);
+  const [veilColor, setVeilColor] = useState<string>(lightPalette.canvas);
+  const [veilOpacity] = useState(() => new Animated.Value(0));
+  const [veilVisible, setVeilVisible] = useState(false);
+  const transitioningRef = useRef(false);
+
+  // Subtle global web color transition so nested elements soften too
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return;
+    const styleId = "moxie-theme-smooth";
+    if (!document.getElementById(styleId)) {
+      const style = document.createElement("style");
+      style.id = styleId;
+      style.textContent =
+        "html, body, #root { transition: background-color 460ms cubic-bezier(.22,1,.36,1), color 400ms ease; }";
+      document.head.appendChild(style);
+    }
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -205,11 +218,47 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     AsyncStorage.setItem(THEME_KEY, mode).catch(() => {});
   }, [mode, hydrated]);
 
-  const setTheme = useCallback((next: ThemeMode) => setMode(next), []);
-  const toggleTheme = useCallback(
-    () => setMode((prev) => (prev === "light" ? "dark" : "light")),
-    [],
+  const animateTo = useCallback(
+    (next: ThemeMode) => {
+      if (transitioningRef.current) return;
+      transitioningRef.current = true;
+      setVeilColor(next === "dark" ? "#15110E" : "#F6F0D8");
+      setVeilVisible(true);
+      veilOpacity.setValue(0);
+
+      Animated.timing(veilOpacity, {
+        toValue: 0.96,
+        duration: 280,
+        easing: Easing.inOut(Easing.cubic),
+        useNativeDriver: true,
+      }).start(() => {
+        setMode(next);
+        Animated.timing(veilOpacity, {
+          toValue: 0,
+          duration: 420,
+          delay: 40,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }).start(() => {
+          setVeilVisible(false);
+          transitioningRef.current = false;
+        });
+      });
+    },
+    [veilOpacity],
   );
+
+  const setTheme = useCallback(
+    (next: ThemeMode) => {
+      if (next === mode) return;
+      animateTo(next);
+    },
+    [mode, animateTo],
+  );
+
+  const toggleTheme = useCallback(() => {
+    animateTo(mode === "light" ? "dark" : "light");
+  }, [mode, animateTo]);
 
   const value = useMemo(
     () => ({
@@ -223,7 +272,22 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
+    <ThemeContext.Provider value={value}>
+      {children}
+      {veilVisible && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              backgroundColor: veilColor,
+              opacity: veilOpacity,
+              zIndex: 9999,
+            },
+          ]}
+        />
+      )}
+    </ThemeContext.Provider>
   );
 }
 
