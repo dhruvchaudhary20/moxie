@@ -16,10 +16,12 @@ type LoopMode = "off" | "all" | "one";
 export function MoodMusicPlayer({
   mood,
   onPlaybackStart,
-  compact = false,
+  requireSelection = true,
+  compact: _compact = false,
 }: {
   mood: Mood;
   onPlaybackStart?: (trackTitle: string) => void;
+  requireSelection?: boolean;
   compact?: boolean;
 }) {
   const { palette } = useTheme();
@@ -27,15 +29,18 @@ export function MoodMusicPlayer({
 
   const [state, setState] = useState<{
     mood: Mood;
-    playlistIdx: 0 | 1;
+    playlistIdx: 0 | 1 | null;
     trackIdx: number;
-  }>({ mood, playlistIdx: 0, trackIdx: 0 });
+  }>({ mood, playlistIdx: requireSelection ? null : 0, trackIdx: 0 });
 
-  const playlistIdx: 0 | 1 = state.mood === mood ? state.playlistIdx : 0;
+  const playlistIdx: 0 | 1 | null =
+    state.mood === mood ? state.playlistIdx : requireSelection ? null : 0;
   const trackIdx = state.mood === mood ? state.trackIdx : 0;
-  const playlist: MoodPlaylist = playlists[playlistIdx];
-  const currentTrack =
-    playlist.tracks[trackIdx % playlist.tracks.length] ?? playlist.tracks[0];
+  const playlist: MoodPlaylist | null =
+    playlistIdx === null ? null : playlists[playlistIdx];
+  const currentTrack = playlist
+    ? playlist.tracks[trackIdx % playlist.tracks.length] ?? playlist.tracks[0]
+    : playlists[0].tracks[0];
 
   const [playing, setPlaying] = useState(false);
   const [shuffle, setShuffle] = useState(false);
@@ -49,8 +54,9 @@ export function MoodMusicPlayer({
     };
   }, []);
 
-  const accentColor =
-    playlist.accent === "amber"
+  const accentColor = !playlist
+    ? palette.accent
+    : playlist.accent === "amber"
       ? palette.amber
       : playlist.accent === "slate"
         ? palette.slate
@@ -84,6 +90,7 @@ export function MoodMusicPlayer({
   );
 
   const handleNext = useCallback(() => {
+    if (!playlist || playlistIdx === null) return;
     const len = playlist.tracks.length;
     if (loopMode === "one") {
       startTrackAt(playlistIdx, trackIdx);
@@ -104,9 +111,10 @@ export function MoodMusicPlayer({
       setPlaying(false);
       setElapsed(0);
     }
-  }, [playlist.tracks.length, playlistIdx, trackIdx, shuffle, loopMode, startTrackAt]);
+  }, [playlist, playlistIdx, trackIdx, shuffle, loopMode, startTrackAt]);
 
   const handlePrev = () => {
+    if (!playlist || playlistIdx === null) return;
     if (elapsed > 4) {
       setElapsed(0);
       return;
@@ -131,6 +139,7 @@ export function MoodMusicPlayer({
   }, [playing, currentTrack.duration, handleNext]);
 
   const togglePlay = () => {
+    if (playlistIdx === null) return;
     if (playing) {
       soundEngine.stopTrack();
       setPlaying(false);
@@ -140,6 +149,7 @@ export function MoodMusicPlayer({
   };
 
   const openSpotify = async () => {
+    if (!playlist) return;
     onPlaybackStart?.(playlist.title);
     try {
       await Linking.openURL(spotifySearch(playlist.query));
@@ -154,13 +164,8 @@ export function MoodMusicPlayer({
   const pct = Math.min(100, (elapsed / Math.max(1, currentTrack.duration)) * 100);
 
   return (
-    <View
-      style={[
-        s.card,
-        { backgroundColor: palette.surface, borderColor: palette.border },
-      ]}
-    >
-      {/* Two Distinct Playlist Switcher */}
+    <View style={{ gap: 12 }}>
+      {/* Two Distinct Playlist Selector */}
       <View style={s.plRow}>
         {playlists.map((pl, idx) => {
           const i = idx as 0 | 1;
@@ -171,11 +176,16 @@ export function MoodMusicPlayer({
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
               onPress={() => {
-                if (playing) startTrackAt(i, 0);
-                else {
-                  setState({ mood, playlistIdx: i, trackIdx: 0 });
+                if (active) {
+                  soundEngine.stopTrack();
+                  setPlaying(false);
+                  setState({ mood, playlistIdx: null, trackIdx: 0 });
                   setElapsed(0);
+                  return;
                 }
+                setState({ mood, playlistIdx: i, trackIdx: 0 });
+                setElapsed(0);
+                if (playing) startTrackAt(i, 0);
               }}
               style={[
                 s.plTab,
@@ -210,186 +220,195 @@ export function MoodMusicPlayer({
         })}
       </View>
 
-      <Text style={{ fontSize: 12, color: palette.muted, lineHeight: 18 }}>
-        {playlist.subtitle}
-      </Text>
+      {/* Player deck remains hidden until a playlist is selected */}
+      {!playlist ? (
+        <Text style={{ fontSize: 12, color: palette.muted, textAlign: "center", paddingVertical: 4 }}>
+          Select a playlist above to open the player.
+        </Text>
+      ) : (
+        <>
+          <Text style={{ fontSize: 12, color: palette.muted, lineHeight: 18 }}>
+            {playlist.subtitle}
+          </Text>
 
-      {/* Active Now Playing Deck */}
-      <View
-        style={[
-          s.deck,
-          { backgroundColor: palette.card, borderColor: palette.border },
-        ]}
-      >
-        <View style={s.deckTop}>
-          <View style={[s.disc, { backgroundColor: accentColor }]}>
-            <Icon name="disc" size={20} color="#FFFBF0" />
-          </View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={[s.nowTitle, { color: palette.ink }]}>
-              {currentTrack.title}
-            </Text>
-            <Text style={{ fontSize: 11, color: palette.muted }}>
-              {currentTrack.artist} · On-site audio
-            </Text>
-          </View>
-          <Pressable
-            accessibilityRole="link"
-            accessibilityLabel={`Open ${playlist.title} in Spotify`}
-            onPress={() => void openSpotify()}
+          {/* Active Now Playing Deck */}
+          <View
             style={[
-              s.spotifyPill,
-              {
-                backgroundColor: palette.sageMist,
-                borderColor: palette.border,
-              },
+              s.deck,
+              { backgroundColor: palette.card, borderColor: palette.border },
             ]}
           >
-            <Text style={{ fontSize: 11, fontWeight: "700", color: palette.success }}>
-              Spotify ↗
-            </Text>
-          </Pressable>
-        </View>
-
-        <View style={{ gap: 4 }}>
-          <View style={[s.trackBar, { backgroundColor: palette.border }]}>
-            <View
-              style={[
-                s.trackFill,
-                { width: `${pct}%`, backgroundColor: accentColor },
-              ]}
-            />
-          </View>
-          <View style={s.timeRow}>
-            <Text style={[s.timeTxt, { color: palette.muted }]}>
-              {formatClock(elapsed)}
-            </Text>
-            <Text style={[s.timeTxt, { color: palette.muted }]}>
-              {formatClock(currentTrack.duration)}
-            </Text>
-          </View>
-        </View>
-
-        {/* Controls: Shuffle, Prev, Play/Pause, Next, Loop, Volume (NO speed!) */}
-        <View style={s.ctrlRow}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={shuffle ? "Shuffle on" : "Shuffle off"}
-            accessibilityState={{ selected: shuffle }}
-            onPress={() => setShuffle((v) => !v)}
-            style={[
-              s.iconCtrl,
-              {
-                backgroundColor: shuffle ? palette.sageMist : "transparent",
-                borderColor: shuffle ? palette.accent : "transparent",
-              },
-            ]}
-          >
-            <Icon
-              name="shuffle"
-              size={16}
-              color={shuffle ? palette.accent : palette.muted}
-            />
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Previous song"
-            onPress={handlePrev}
-            style={s.iconCtrl}
-          >
-            <Icon name="skip-back" size={18} color={palette.ink} />
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={playing ? "Pause song" : "Play song"}
-            onPress={togglePlay}
-            style={[s.mainPlay, { backgroundColor: accentColor }]}
-          >
-            <Icon
-              name={playing ? "pause" : "play"}
-              size={20}
-              color="#FFFBF0"
-            />
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Next song"
-            onPress={handleNext}
-            style={s.iconCtrl}
-          >
-            <Icon name="skip-forward" size={18} color={palette.ink} />
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Loop mode: ${loopMode}`}
-            onPress={cycleLoop}
-            style={[
-              s.iconCtrl,
-              {
-                backgroundColor:
-                  loopMode !== "off" ? palette.sageMist : "transparent",
-                borderColor:
-                  loopMode !== "off" ? palette.accent : "transparent",
-              },
-            ]}
-          >
-            <Icon
-              name="repeat"
-              size={16}
-              color={loopMode !== "off" ? palette.accent : palette.muted}
-            />
-            {loopMode === "one" && (
-              <Text style={[s.oneBadge, { color: palette.accent }]}>1</Text>
-            )}
-          </Pressable>
-        </View>
-      </View>
-
-      {/* Playlist Tracklist */}
-      <View style={{ gap: 6 }}>
-        {playlist.tracks.map((track, idx) => {
-          const active = idx === trackIdx;
-          return (
-            <Pressable
-              key={track.id}
-              accessibilityRole="button"
-              accessibilityLabel={`Play ${track.title}`}
-              onPress={() => startTrackAt(playlistIdx, idx)}
-              style={[
-                s.trackRow,
-                {
-                  backgroundColor: active ? palette.card : "transparent",
-                  borderColor: active ? accentColor : palette.border,
-                },
-              ]}
-            >
-              <Icon
-                name={active && playing ? "pause-circle" : "play-circle"}
-                size={16}
-                color={active ? accentColor : palette.muted}
-              />
-              <Text
-                style={{
-                  flex: 1,
-                  fontSize: 13,
-                  fontWeight: active ? "700" : "500",
-                  color: palette.ink,
-                }}
-                numberOfLines={1}
+            <View style={s.deckTop}>
+              <View style={[s.disc, { backgroundColor: accentColor }]}>
+                <Icon name="disc" size={20} color="#FFFBF0" />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={[s.nowTitle, { color: palette.ink }]} numberOfLines={2}>
+                  {currentTrack.title}
+                </Text>
+                <Text style={{ fontSize: 11, color: palette.muted }}>
+                  {currentTrack.artist}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel={`Open ${playlist.title} in Spotify`}
+                onPress={() => void openSpotify()}
+                style={[
+                  s.spotifyPill,
+                  {
+                    backgroundColor: palette.sageMist,
+                    borderColor: palette.border,
+                  },
+                ]}
               >
-                {track.title}
-              </Text>
-              <Text style={[s.timeTxt, { color: palette.muted }]}>
-                {formatClock(track.duration)}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+                <Text style={{ fontSize: 11, fontWeight: "700", color: palette.success }}>
+                  Spotify ↗
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={{ gap: 4 }}>
+              <View style={[s.trackBar, { backgroundColor: palette.border }]}>
+                <View
+                  style={[
+                    s.trackFill,
+                    { width: `${pct}%`, backgroundColor: accentColor },
+                  ]}
+                />
+              </View>
+              <View style={s.timeRow}>
+                <Text style={[s.timeTxt, { color: palette.muted }]}>
+                  {formatClock(elapsed)}
+                </Text>
+                <Text style={[s.timeTxt, { color: palette.muted }]}>
+                  {formatClock(currentTrack.duration)}
+                </Text>
+              </View>
+            </View>
+
+            {/* Controls: Shuffle, Prev, Play/Pause, Next, Loop (NO speed or volume!) */}
+            <View style={s.ctrlRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={shuffle ? "Shuffle on" : "Shuffle off"}
+                accessibilityState={{ selected: shuffle }}
+                onPress={() => setShuffle((v) => !v)}
+                style={[
+                  s.iconCtrl,
+                  {
+                    backgroundColor: shuffle ? palette.sageMist : "transparent",
+                    borderColor: shuffle ? palette.accent : "transparent",
+                  },
+                ]}
+              >
+                <Icon
+                  name="shuffle"
+                  size={16}
+                  color={shuffle ? palette.accent : palette.muted}
+                />
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Previous song"
+                onPress={handlePrev}
+                style={s.iconCtrl}
+              >
+                <Icon name="skip-back" size={18} color={palette.ink} />
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={playing ? "Pause song" : "Play song"}
+                onPress={togglePlay}
+                style={[s.mainPlay, { backgroundColor: accentColor }]}
+              >
+                <Icon
+                  name={playing ? "pause" : "play"}
+                  size={20}
+                  color="#FFFBF0"
+                />
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Next song"
+                onPress={handleNext}
+                style={s.iconCtrl}
+              >
+                <Icon name="skip-forward" size={18} color={palette.ink} />
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Loop mode: ${loopMode}`}
+                onPress={cycleLoop}
+                style={[
+                  s.iconCtrl,
+                  {
+                    backgroundColor:
+                      loopMode !== "off" ? palette.sageMist : "transparent",
+                    borderColor:
+                      loopMode !== "off" ? palette.accent : "transparent",
+                  },
+                ]}
+              >
+                <Icon
+                  name="repeat"
+                  size={16}
+                  color={loopMode !== "off" ? palette.accent : palette.muted}
+                />
+                {loopMode === "one" && (
+                  <Text style={[s.oneBadge, { color: palette.accent }]}>1</Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+
+          {/* Playlist Tracklist */}
+          <View style={{ gap: 6 }}>
+            {playlist.tracks.map((track, idx) => {
+              const active = idx === trackIdx;
+              return (
+                <Pressable
+                  key={track.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Play ${track.title}`}
+                  onPress={() => startTrackAt(playlistIdx!, idx)}
+                  style={[
+                    s.trackRow,
+                    {
+                      backgroundColor: active ? palette.card : "transparent",
+                      borderColor: active ? accentColor : palette.border,
+                    },
+                  ]}
+                >
+                  <Icon
+                    name={active && playing ? "pause-circle" : "play-circle"}
+                    size={16}
+                    color={active ? accentColor : palette.muted}
+                  />
+                  <Text
+                    style={{
+                      flex: 1,
+                      fontSize: 13,
+                      fontWeight: active ? "700" : "500",
+                      color: palette.ink,
+                    }}
+                    numberOfLines={1}
+                  >
+                    {track.title}
+                  </Text>
+                  <Text style={[s.timeTxt, { color: palette.muted }]}>
+                    {formatClock(track.duration)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </>
+      )}
 
       {!!notice && (
         <Text style={{ fontSize: 11, color: palette.muted }}>{notice}</Text>

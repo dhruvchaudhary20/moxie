@@ -1,6 +1,6 @@
 {
   "name": "moxie",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
@@ -9,12 +9,16 @@
     "expo-asset": "~58.0.21",
     "expo-camera": "~58.0.14",
     "expo-constants": "~58.0.16",
+    "expo-crypto": "~58.0.9",
+    "expo-document-picker": "~58.0.5",
     "expo-file-system": "~58.0.14",
     "expo-font": "~58.0.12",
     "expo-image-manipulator": "~58.0.16",
+    "expo-image-picker": "~58.0.10",
     "expo-linear-gradient": "~58.0.4",
     "expo-linking": "~58.0.17",
     "expo-location": "~58.0.24",
+    "expo-notifications": "~58.1.12",
     "expo-router": "~58.0.32",
     "expo-secure-store": "~58.0.3",
     "expo-sensors": "~58.0.5",
@@ -27,7 +31,8 @@
     "react-native-screens": "~4.30.1",
     "react-native-svg": "15.16.0",
     "react-native-web": "^0.21.4",
-    "react-native-webview": "14.0.1"
+    "react-native-webview": "14.0.1",
+    "tweetnacl": "^1.0.3"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
@@ -50,6 +55,7 @@
     "test": "tsx --test tests/domain.test.ts",
     "test:e2e": "playwright test",
     "export": "expo export --platform all",
+    "build:web": "expo export --platform web",
     "models": "node scripts/prepare-models.mjs",
     "format": "prettier --write App.tsx src/*.ts src/*.tsx src/app/*.tsx src/inference/* src/services/* scripts/*.mjs server/*.mjs shared/*.mjs tests/*.ts tests/*.mjs app.json eas.json package.json",
     "lint": "expo lint",

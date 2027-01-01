@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import {
   Animated,
   Easing,
+  Image,
   Platform,
   Pressable,
   StyleSheet,
@@ -503,6 +504,8 @@ export function IconButton({
   );
 }
 
+const MOXIE_LOGO = require("../assets/logo-moxie.png");
+
 export function MoxieMark({
   small = false,
   animated = false,
@@ -512,11 +515,9 @@ export function MoxieMark({
   animated?: boolean;
   size?: number;
 }) {
-  const { palette } = useTheme();
-  const target = size ?? (small ? 36 : 148);
-  const scaleFactor = target / 148;
+  const { palette, isDark } = useTheme();
+  const target = size ?? (small ? 36 : 120);
   const [floatAnim] = useState(() => new Animated.Value(0));
-  const [spinAnim] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     if (!animated) return;
@@ -536,131 +537,40 @@ export function MoxieMark({
         }),
       ]),
     );
-    const sLoop = Animated.loop(
-      Animated.timing(spinAnim, {
-        toValue: 1,
-        duration: 28000,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      }),
-    );
     fLoop.start();
-    sLoop.start();
-    return () => {
-      fLoop.stop();
-      sLoop.stop();
-    };
-  }, [animated, floatAnim, spinAnim]);
+    return () => fLoop.stop();
+  }, [animated, floatAnim]);
 
   const translateY = animated
-    ? floatAnim.interpolate({ inputRange: [0, 1], outputRange: [4, -5] })
+    ? floatAnim.interpolate({ inputRange: [0, 1], outputRange: [3, -4] })
     : 0;
-  const rotate = animated
-    ? spinAnim.interpolate({
-        inputRange: [0, 1],
-        outputRange: ["0deg", "360deg"],
-      })
-    : "0deg";
 
   return (
-    <View
+    <Animated.View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={{
         width: target,
         height: target,
+        borderRadius: Math.round(target * 0.28),
+        backgroundColor: "#F8F5E4",
+        borderWidth: isDark ? 1 : 1,
+        borderColor: isDark ? "#3F3329" : palette.border,
         alignItems: "center",
         justifyContent: "center",
+        overflow: "hidden",
+        transform: [{ translateY }],
       }}
     >
-      <Animated.View
+      <Image
+        source={MOXIE_LOGO}
+        resizeMode="contain"
         style={{
-          width: 148,
-          height: 148,
-          transform: [{ scale: scaleFactor }, { translateY }],
-          alignItems: "center",
-          justifyContent: "center",
+          width: Math.round(target * 0.8),
+          height: Math.round(target * 0.8),
         }}
-      >
-        <Animated.View
-          style={{
-            position: "absolute",
-            width: 138,
-            height: 138,
-            borderRadius: 69,
-            borderWidth: 1.5,
-            borderStyle: "dashed",
-            borderColor: palette.terracotta,
-            opacity: animated ? 0.5 : 0.28,
-            transform: [{ rotate }],
-          }}
-        />
-        <View
-          style={{
-            position: "absolute",
-            width: 118,
-            height: 118,
-            borderRadius: 59,
-            backgroundColor: palette.card,
-            borderWidth: 1.5,
-            borderColor: palette.border,
-          }}
-        />
-        <View
-          style={{
-            position: "absolute",
-            width: 46,
-            height: 78,
-            borderTopLeftRadius: 42,
-            borderTopRightRadius: 8,
-            borderBottomLeftRadius: 8,
-            borderBottomRightRadius: 42,
-            backgroundColor: palette.sage,
-            transform: [
-              { translateX: 20 },
-              { translateY: -4 },
-              { rotate: "20deg" },
-            ],
-          }}
-        />
-        <View
-          style={{
-            position: "absolute",
-            width: 46,
-            height: 78,
-            borderTopLeftRadius: 8,
-            borderTopRightRadius: 42,
-            borderBottomLeftRadius: 42,
-            borderBottomRightRadius: 8,
-            backgroundColor: palette.accent,
-            transform: [
-              { translateX: -20 },
-              { translateY: -4 },
-              { rotate: "-20deg" },
-            ],
-          }}
-        />
-        <View
-          style={{
-            width: 38,
-            height: 38,
-            borderRadius: 19,
-            backgroundColor: palette.amber,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <View
-            style={{
-              width: 12,
-              height: 12,
-              borderRadius: 6,
-              backgroundColor: palette.inkStrong,
-            }}
-          />
-        </View>
-      </Animated.View>
-    </View>
+      />
+    </Animated.View>
   );
 }
 

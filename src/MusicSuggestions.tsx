@@ -20,7 +20,7 @@ export function MusicSuggestions({
   const { palette, isDark } = useTheme();
   const { isWide } = useLayout();
   const useGrid = columns && isWide;
-  const [audioTab, setAudioTab] = useState<"playlists" | "noises">("playlists");
+  const [audioTab, setAudioTab] = useState<"none" | "playlists" | "noises">("none");
   const [selection, setSelection] = useState<{
     mood: Mood;
     index: 0 | 1 | 2;
@@ -59,9 +59,7 @@ export function MusicSuggestions({
           reason: data.reason,
           status: data.tracks.length
             ? `Songs from Spotify · ${directionTitle}`
-            : data.reason === "not_configured"
-              ? "Tap any direction above to open curated mixes in Spotify."
-              : "Live Spotify previews are busy right now. Tap any direction above to open Spotify.",
+            : "",
         });
       })
       .catch(() => {
@@ -72,8 +70,7 @@ export function MusicSuggestions({
             tracks: [],
             revision: retry,
             reason: "offline",
-            status:
-              "Live search is offline — tap any direction above to open Spotify.",
+            status: "",
           });
       });
     return () => controller.abort();
@@ -97,89 +94,31 @@ export function MusicSuggestions({
       ? catalog
       : null;
   const tracks = current?.tracks ?? [];
-  const status = !apiBase
-    ? "Tap any direction above to open curated mixes in Spotify."
-    : current?.status ??
-      `Loading Spotify mixes for ${musicByMood[mood][selectedIndex].title}…`;
 
   return (
     <View
       testID="music-suggestions"
       style={[
         s.wrapper,
-        { backgroundColor: palette.plumSoft, borderColor: palette.border },
+        { backgroundColor: palette.surface, borderColor: palette.border },
       ]}
     >
       <View style={ui.row}>
-        <Text style={[ui.eyebrow, { color: palette.plum }]}>
+        <Text style={[ui.eyebrow, { color: palette.accent }]}>
           A SOUNDTRACK FOR YOU
         </Text>
-        <View style={[s.badge, { backgroundColor: palette.plum }]}>
-          <Icon name="headphones" size={14} color="#FFFBF0" />
+        <View style={[s.badge, { backgroundColor: palette.accent }]}>
+          <Icon name="headphones" size={14} color={isDark ? "#14110E" : "#FFFBF0"} />
         </View>
       </View>
       <Text style={[ui.title, { color: palette.ink }]}>
         Music for {moods.find((item) => item.id === mood)!.label.toLowerCase()}{" "}
         moments.
       </Text>
-      <Text style={[ui.body, { color: palette.muted }]}>
-        Play two mood-tailored playlists right here, switch to colored noises
-        for focus & meditation, or open Spotify.
-      </Text>
 
-      {/* Switcher: In-Site Dual Playlists vs Colored Noises */}
-      <View
-        style={[
-          s.modeSwitch,
-          { backgroundColor: palette.card, borderColor: palette.border },
-        ]}
-      >
-        {(
-          [
-            { id: "playlists", label: "2 Playlists (In-Site)", icon: "music" },
-            { id: "noises", label: "Ambient Noises", icon: "wind" },
-          ] as const
-        ).map((tab) => {
-          const active = audioTab === tab.id;
-          return (
-            <Pressable
-              key={tab.id}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              onPress={() => setAudioTab(tab.id)}
-              style={[
-                s.modeTab,
-                active && { backgroundColor: palette.plum },
-              ]}
-            >
-              <Icon
-                name={tab.icon}
-                size={13}
-                color={active ? "#FFFBF0" : palette.ink}
-              />
-              <Text
-                style={{
-                  fontSize: 12,
-                  fontWeight: "700",
-                  color: active ? "#FFFBF0" : palette.ink,
-                }}
-              >
-                {tab.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {audioTab === "playlists" ? (
-        <MoodMusicPlayer mood={mood} />
-      ) : (
-        <AmbientNoisePlayer defaultNoise={mood === "tense" || mood === "low" ? "brown" : "green"} />
-      )}
-
-      {/* Spotify Directions & Web Player Fallback Links */}
-      <Text style={[ui.eyebrow, { color: palette.plum, marginTop: 4 }]}>
-        OPEN IN SPOTIFY WEB PLAYER
+      {/* Spotify playlists FIRST */}
+      <Text style={[ui.eyebrow, { color: palette.terracotta }]}>
+        SPOTIFY PLAYLISTS
       </Text>
       <View style={[s.list, useGrid && s.grid]}>
         {musicByMood[mood].map((item, idx) => {
@@ -191,8 +130,8 @@ export function MusicSuggestions({
               style={[
                 s.card,
                 {
-                  backgroundColor: active ? palette.card : palette.surface,
-                  borderColor: active ? palette.plum : palette.border,
+                  backgroundColor: palette.card,
+                  borderColor: active ? palette.accent : palette.border,
                 },
                 useGrid && { flex: 1, minWidth: 190 },
               ]}
@@ -212,20 +151,24 @@ export function MusicSuggestions({
                     s.icon,
                     {
                       backgroundColor: active
-                        ? palette.plum
-                        : isDark
-                          ? "#3C2D38"
-                          : palette.plumSoft,
+                        ? palette.accent
+                        : palette.sageMist,
                     },
                   ]}
                 >
                   <Icon
                     name={item.icon}
-                    size={18}
-                    color={active ? "#FFFBF0" : palette.plum}
+                    size={17}
+                    color={
+                      active
+                        ? isDark
+                          ? "#14110E"
+                          : "#FFFBF0"
+                        : palette.accent
+                    }
                   />
                 </View>
-                <View style={{ flex: 1, gap: 3 }}>
+                <View style={{ flex: 1, gap: 2 }}>
                   <Text style={[s.title, { color: palette.ink }]}>
                     {item.title}
                   </Text>
@@ -233,23 +176,26 @@ export function MusicSuggestions({
                     {item.note}
                   </Text>
                 </View>
-              </Pressable>
-              <Pressable
-                accessibilityRole="link"
-                accessibilityLabel={`Open ${item.title} in Spotify`}
-                onPress={() => void open(spotifySearch(item.query))}
-                style={s.linkBtn}
-              >
-                <Text style={[s.spotify, { color: palette.success }]}>
-                  Search on Spotify ↗
-                </Text>
+                <Pressable
+                  accessibilityRole="link"
+                  accessibilityLabel={`Open ${item.title} in Spotify`}
+                  onPress={() => void open(spotifySearch(item.query))}
+                  style={[
+                    s.openPill,
+                    { backgroundColor: palette.sageMist, borderColor: palette.border },
+                  ]}
+                >
+                  <Text style={[s.spotify, { color: palette.success }]}>↗</Text>
+                </Pressable>
               </Pressable>
             </View>
           );
         })}
       </View>
 
-      <Text style={[s.note, { color: palette.muted }]}>{status}</Text>
+      {!!current?.status && (
+        <Text style={[s.note, { color: palette.muted }]}>{current.status}</Text>
+      )}
       {tracks.length > 0 && (
         <View style={[s.list, useGrid && s.grid]}>
           {tracks.map((track) => (
@@ -261,14 +207,14 @@ export function MusicSuggestions({
               style={[
                 s.trackCard,
                 {
-                  backgroundColor: palette.surface,
+                  backgroundColor: palette.card,
                   borderColor: palette.border,
                 },
                 useGrid && { flexBasis: "48%", flexGrow: 1 },
               ]}
             >
-              <View style={[s.playPill, { backgroundColor: palette.plum }]}>
-                <Icon name="play" size={14} color="#FFFBF0" />
+              <View style={[s.playPill, { backgroundColor: palette.accent }]}>
+                <Icon name="play" size={14} color={isDark ? "#14110E" : "#FFFBF0"} />
               </View>
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={[s.title, { color: palette.ink }]}>
@@ -283,17 +229,74 @@ export function MusicSuggestions({
           ))}
         </View>
       )}
-      {!!apiBase && current !== null && current.reason !== "not_configured" && (
+      {!!apiBase && current !== null && tracks.length > 0 && (
         <View style={{ alignSelf: "flex-start" }}>
           <Button
             compact
             subtle
             icon="refresh-cw"
-            title="Refresh song suggestions"
+            title="Refresh songs"
             onPress={() => setRetry((value) => value + 1)}
           />
         </View>
       )}
+
+      {/* Built-in Playlists & Colored Noises — Player stays hidden until chosen */}
+      <Text style={[ui.eyebrow, { color: palette.muted, marginTop: 6 }]}>
+        BUILT-IN AUDIO &amp; NOISES
+      </Text>
+      <View
+        style={[
+          s.modeSwitch,
+          { backgroundColor: palette.card, borderColor: palette.border },
+        ]}
+      >
+        {(
+          [
+            { id: "playlists", label: "Mood Playlists", icon: "music" },
+            { id: "noises", label: "Ambient Noises", icon: "wind" },
+          ] as const
+        ).map((tab) => {
+          const active = audioTab === tab.id;
+          return (
+            <Pressable
+              key={tab.id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              onPress={() =>
+                setAudioTab((prev) => (prev === tab.id ? "none" : tab.id))
+              }
+              style={[
+                s.modeTab,
+                active && { backgroundColor: palette.accent },
+              ]}
+            >
+              <Icon
+                name={tab.icon}
+                size={13}
+                color={active ? (isDark ? "#14110E" : "#FFFBF0") : palette.ink}
+              />
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: "700",
+                  color: active ? (isDark ? "#14110E" : "#FFFBF0") : palette.ink,
+                }}
+              >
+                {tab.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {audioTab === "playlists" && <MoodMusicPlayer mood={mood} requireSelection />}
+      {audioTab === "noises" && (
+        <AmbientNoisePlayer
+          defaultNoise={mood === "tense" || mood === "low" ? "brown" : "green"}
+        />
+      )}
+
       {!!error && (
         <Text
           accessibilityRole="alert"
@@ -302,10 +305,6 @@ export function MusicSuggestions({
           {error}
         </Text>
       )}
-      <Text style={[s.note, { color: palette.muted }]}>
-        Built-in playlists & noises play right in Moxie (no account needed).
-        Spotify links open the Spotify web player. No selfie is sent.
-      </Text>
     </View>
   );
 }
@@ -314,14 +313,14 @@ const s = StyleSheet.create({
   wrapper: {
     borderWidth: 1,
     borderRadius: 24,
-    padding: 20,
-    gap: 13,
+    padding: 18,
+    gap: 12,
     ...cardShadow,
   },
   badge: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -346,9 +345,8 @@ const s = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap" },
   card: {
     borderWidth: 1,
-    borderRadius: 18,
-    padding: 14,
-    gap: 10,
+    borderRadius: 16,
+    padding: 12,
   },
   cardMain: { flexDirection: "row", alignItems: "center", gap: 12 },
   trackCard: {
@@ -367,15 +365,22 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   icon: {
-    width: 40,
-    height: 40,
-    borderRadius: 13,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  openPill: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
   title: { fontSize: 14, fontWeight: "700" },
-  note: { fontSize: 12, lineHeight: 18 },
-  linkBtn: { alignSelf: "flex-start", paddingLeft: 52, paddingVertical: 2 },
-  spotify: { fontSize: 12, fontWeight: "700" },
+  note: { fontSize: 12, lineHeight: 17 },
+  spotify: { fontSize: 13, fontWeight: "700" },
   error: { lineHeight: 20 },
 });

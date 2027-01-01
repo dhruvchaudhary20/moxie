@@ -205,8 +205,8 @@ export function CameraScreen({
           For a clearer check
         </Text>
         {[
-          "Face a window or soft front light",
-          "Keep your face centered in the frame",
+          "Face soft front light and hold the camera still",
+          "When centered, tap Take a selfie to snap & analyze",
           "Nothing is uploaded or saved",
         ].map((tip) => (
           <View key={tip} style={s.tipRow}>
@@ -327,15 +327,15 @@ export function CameraScreen({
           />
         )}
         <View style={s.cameraCaption}>
-          <Text style={{ color: "#FAF6E6", fontSize: 12, fontWeight: "600" }}>
-            Just you · Face the light · Keep still
+          <Text style={{ color: "#FAF6E6", fontSize: 12, fontWeight: "600", textAlign: "center" }}>
+            Hold still to frame your face, then tap Take a selfie below.
           </Text>
         </View>
         {busy && (
           <View style={s.busy}>
             <ActivityIndicator size="large" color="#FAF6E6" />
-            <Text style={{ color: "#FAF6E6", marginTop: 12 }}>
-              Checking expression on-device…
+            <Text style={{ color: "#FAF6E6", marginTop: 12, textAlign: "center", paddingHorizontal: 20 }}>
+              Analyzing your framing &amp; expression on-device…
             </Text>
           </View>
         )}

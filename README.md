@@ -2,10 +2,21 @@
 
 Grounded everyday wellness with private, on-device expression checks, guided micro-activities, local check-in streaks & micro-journaling, Spotify suggestions, Expert-Led Circles, and Multi-User Mood Rooms.
 
-## Download for Android (v1.0.1)
+## Download for Android (v1.1.0)
 
 - **Latest release page:** https://github.com/dhruvchaudhary20/moxie/releases/latest
-- **Direct APK download (`v1.0.1`, ~115 MB, Android 7.0+):** https://github.com/dhruvchaudhary20/moxie/releases/download/v1.0.1/Moxie-v1.0.1.apk
+- **Direct APK download (`v1.1.0`, Android 7.0+):** https://github.com/dhruvchaudhary20/moxie/releases/download/v1.1.0/Moxie-v1.1.0.apk
+
+## Three Connected Surfaces
+
+1. **Android / iOS App (`Moxie v1.1.0`):** On-device expression scan, 8 active monitored activities, connected Sunday-start streak calendar, Spotify-first music & ambient noises, Guide Circles (text/video/image/FAQ + smart search), Community Inbox with silent toggle, E2EE 1-on-1 peer chat, email/phone signup with global country flag picker, Guide credential upload onboarding, Privacy Policy, and Help & Support tickets.
+2. **Standalone Website (`moxie-web`):** Static export built with `npm run build:web` (`dist/`) and configured in `render.yaml` as a separate Render Static Site talking to `https://moxie-api-otep.onrender.com`.
+3. **Server Admin Dashboard (`/admin`):** Served at `https://moxie-api-otep.onrender.com/admin` — Guide credential PDF/photo review queue, user & database explorer, E2EE-aware chat monitoring & clear controls, customer support tickets, and audit logs. Protected by `ADMIN_EMAIL` / `ADMIN_PASSWORD` env vars plus double-confirmation + live Admin ID/password re-verification for sensitive mutations.
+
+### Required Server Env Vars (Render `moxie-api`)
+- `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` (already configured)
+- `ADMIN_EMAIL`, `ADMIN_PASSWORD` (set in Render Dashboard to unlock `/admin`)
+- Optional email/SMS OTP providers: `RESEND_API_KEY`, `EMAIL_FROM`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`
 
 ### Install notes
 - Allow **Install unknown apps** once if prompted by Android.

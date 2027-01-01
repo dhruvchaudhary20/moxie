@@ -33,7 +33,8 @@ config.server.enhanceMiddleware = (middleware, server) => {
     ? previousMiddleware(middleware, server)
     : middleware;
   return (req, res, nextMiddleware) => {
-    if (!req.url.startsWith("/api/")) return next(req, res, nextMiddleware);
+    if (!req.url.startsWith("/api/") && !req.url.startsWith("/admin"))
+      return next(req, res, nextMiddleware);
     const headers = {
       ...req.headers,
       "x-moxie-client-ip":

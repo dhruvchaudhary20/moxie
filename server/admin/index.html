@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Moxie Admin Dashboard</title>
+    <link rel="icon" type="image/png" href="/admin/logo.png" />
+    <link rel="stylesheet" href="/admin/admin.css" />
+  </head>
+  <body>
+    <div id="login-view" class="login-wrap">
+      <div class="login-card">
+        <div class="brand-row">
+          <img src="/admin/logo.png" alt="Moxie" class="brand-logo" />
+          <div>
+            <h1>moxie<span>.</span></h1>
+            <p class="muted">Server Admin Console</p>
+          </div>
+        </div>
+        <div id="login-status-banner" class="banner hidden"></div>
+        <form id="login-form" autocomplete="off">
+          <label for="admin-email">Admin ID (Email)</label>
+          <input id="admin-email" type="email" required placeholder="admin@yourdomain.com" />
+          <label for="admin-pass">Admin Password</label>
+          <input id="admin-pass" type="password" required placeholder="••••••••••••" />
+          <button id="login-btn" type="submit" class="btn primary full">Sign in to Admin</button>
+        </form>
+        <p class="tiny muted">
+          All account modifications, Guide approvals, and chat clears require double confirmation
+          plus live Admin ID &amp; password re-verification. Every action is recorded in the audit log.
+        </p>
+      </div>
+    </div>
+
+    <div id="app-view" class="app-shell hidden">
+      <aside class="sidebar">
+        <div class="brand-row">
+          <img src="/admin/logo.png" alt="Moxie" class="brand-logo sm" />
+          <div>
+            <h2>moxie<span>.</span></h2>
+            <p class="tiny muted" id="storage-label">Admin</p>
+          </div>
+        </div>
+        <nav class="nav">
+          <button data-tab="overview" class="nav-btn active">Overview</button>
+          <button data-tab="guides" class="nav-btn">Guide Approvals <span id="badge-guides" class="pill-count hidden">0</span></button>
+          <button data-tab="users" class="nav-btn">Accounts</button>
+          <button data-tab="chats" class="nav-btn">Chats &amp; Clear</button>
+          <button data-tab="tickets" class="nav-btn">Support Tickets <span id="badge-tickets" class="pill-count hidden">0</span></button>
+          <button data-tab="db" class="nav-btn">Database</button>
+        </nav>
+        <div class="sidebar-footer">
+          <div id="admin-actor" class="tiny muted"></div>
+          <button id="logout-btn" class="btn subtle full">Sign out</button>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <h1 id="page-title">Overview</h1>
+          <button id="refresh-btn" class="btn subtle">Refresh</button>
+        </header>
+        <div id="global-toast" class="toast hidden"></div>
+        <section id="content"></section>
+      </main>
+    </div>
+
+    <!-- Heavy Double-Confirmation + Re-Auth Modal -->
+    <div id="confirm-modal" class="modal-backdrop hidden">
+      <div class="modal">
+        <h3 id="confirm-title">Confirm Sensitive Action</h3>
+        <div id="confirm-warning" class="banner warn"></div>
+
+        <div id="confirm-step-1">
+          <label class="check-row">
+            <input type="checkbox" id="confirm-ack" />
+            <span>I understand this modifies live user/server data and is recorded permanently in the audit log.</span>
+          </label>
+          <div class="modal-actions">
+            <button type="button" class="btn subtle" id="confirm-cancel-1">Cancel</button>
+            <button type="button" class="btn danger" id="confirm-next" disabled>Continue to Final Verification</button>
+          </div>
+        </div>
+
+        <form id="confirm-step-2" class="hidden" autocomplete="off">
+          <label for="confirm-phrase">Type <strong>CONFIRM</strong> to proceed</label>
+          <input id="confirm-phrase" type="text" placeholder="CONFIRM" required />
+          <label for="reauth-email">Re-enter Admin ID (Email)</label>
+          <input id="reauth-email" type="email" required />
+          <label for="reauth-pass">Re-enter Admin Password</label>
+          <input id="reauth-pass" type="password" required />
+          <div id="confirm-error" class="banner err hidden"></div>
+          <div class="modal-actions">
+            <button type="button" class="btn subtle" id="confirm-cancel-2">Cancel</button>
+            <button type="submit" class="btn danger" id="confirm-submit">Confirm &amp; Execute</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Document Viewer Modal -->
+    <div id="doc-modal" class="modal-backdrop hidden">
+      <div class="modal wide">
+        <div class="row-between">
+          <h3 id="doc-title">Credential Document</h3>
+          <button type="button" class="btn subtle" id="doc-close">Close</button>
+        </div>
+        <div id="doc-body" class="doc-frame"></div>
+      </div>
+    </div>
+
+    <!-- Edit Account Modal -->
+    <div id="edit-user-modal" class="modal-backdrop hidden">
+      <div class="modal">
+        <h3>Edit User Account</h3>
+        <form id="edit-user-form">
+          <input type="hidden" id="edit-uid" />
+          <label for="edit-name">Display name</label>
+          <input id="edit-name" type="text" maxlength="40" required />
+          <label for="edit-role">Role</label>
+          <select id="edit-role">
+            <option value="student">Student</option>
+            <option value="professional">Working Professional</option>
+            <option value="general">General</option>
+            <option value="specialist">Specialist (Guide)</option>
+          </select>
+          <label for="edit-vstatus">Guide Verification Status</label>
+          <select id="edit-vstatus">
+            <option value="none">none</option>
+            <option value="pending">pending</option>
+            <option value="verified">verified</option>
+            <option value="rejected">rejected</option>
+          </select>
+          <label class="check-row"><input type="checkbox" id="edit-email-ver" /><span>Email verified</span></label>
+          <label class="check-row"><input type="checkbox" id="edit-phone-ver" /><span>Phone verified</span></label>
+          <div class="modal-actions">
+            <button type="button" class="btn subtle" id="edit-cancel">Cancel</button>
+            <button type="submit" class="btn primary">Continue to Confirmation</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script src="/admin/admin.js"></script>
+  </body>
+</html>

@@ -10,7 +10,11 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { router, useLocalSearchParams } from "expo-router";
 import Svg, { Defs, LinearGradient, Path, Stop } from "react-native-svg";
@@ -18,7 +22,6 @@ import {
   activities,
   computeStreak,
   inferInitialMood,
-  lastSevenDays,
   moods,
   recommendations,
   type Activity,
@@ -41,6 +44,11 @@ import { ActivityScreen } from "./src/ActivityScreen";
 import { ErrorBoundary } from "./src/ErrorBoundary";
 import { MusicSuggestions } from "./src/MusicSuggestions";
 import { CommunityScreen } from "./src/CommunityScreen";
+import {
+  CompactStreakStrip,
+  GlowingFireball,
+  StreakCalendarModal,
+} from "./src/components/StreakCalendar";
 import { api, apiBase, ApiError, type UserProfile } from "./src/services/api";
 import { clearSession, getSession } from "./src/services/session";
 import { ThemeProvider, useTheme } from "./src/theme";
@@ -112,19 +120,17 @@ function TabSlideTransition({
   );
 }
 
-const DOCK_BAR_H = 70;
-const DOCK_LIP = 5;
-const DOCK_CORNER_R = 24;
+const DOCK_BAR_H = 66;
 const NOTCH_HALF = 40;
-const NOTCH_DEPTH = 28;
+const NOTCH_DEPTH = 26;
 const PEBBLE_W = 58;
 const PEBBLE_H = 44;
 
-function buildNotchPaths(totalWidth: number) {
+function buildNotchPaths(totalWidth: number, extraBottom: number) {
   const mid = totalWidth / 2;
   const L = mid - NOTCH_HALF;
   const R = mid + NOTCH_HALF;
-  const topY = 1;
+  const topY = 0.5;
   const valleyY = topY + NOTCH_DEPTH;
   const stroke = [
     `M 0 ${topY}`,
@@ -133,7 +139,7 @@ function buildNotchPaths(totalWidth: number) {
     `C ${mid + 24} ${valleyY}, ${R - 16} ${topY}, ${R} ${topY}`,
     `L ${totalWidth} ${topY}`,
   ].join(" ");
-  const fill = `${stroke} L ${totalWidth} ${DOCK_BAR_H + 14} L 0 ${DOCK_BAR_H + 14} Z`;
+  const fill = `${stroke} L ${totalWidth} ${DOCK_BAR_H + extraBottom + 24} L 0 ${DOCK_BAR_H + extraBottom + 24} Z`;
   return { fill, stroke };
 }
 
@@ -147,6 +153,8 @@ function MobileNavDock({
   onSelect: (next: Tab) => void;
 }) {
   const { palette, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
+  const bottomInset = Math.max(insets.bottom, 6);
   const [dockWidth, setDockWidth] = useState(0);
   const [centers, setCenters] = useState<Partial<Record<Tab, number>>>({});
   const [notchX] = useState(() => new Animated.Value(0));
@@ -209,14 +217,13 @@ function MobileNavDock({
 
   const wideW = Math.max(dockWidth * 3, 1);
   const { fill: notchFillPath, stroke: notchStrokePath } = React.useMemo(
-    () => buildNotchPaths(wideW),
-    [wideW],
+    () => buildNotchPaths(wideW, bottomInset),
+    [wideW, bottomInset],
   );
 
-  // Sculpted palette colors matching Moxie Daylight & Candlelit themes
-  const barFront = isDark ? "#221D17" : "#FAF6E9";
-  const barBackLip = isDark ? "#302A21" : "#E8E4CA";
-  const barStroke = isDark ? "#474D36" : "#C1C39E";
+  // Flush opaque edge-to-edge bottom navigation surface with whisper-thin top border
+  const barFront = isDark ? "#1C1712" : "#FAF6E9";
+  const barStroke = isDark ? "rgba(182, 166, 148, 0.24)" : "rgba(101, 77, 62, 0.2)";
   const pebbleTop = isDark ? "#BAC47C" : "#9AA166";
   const pebbleBottom = isDark ? "#86904E" : "#7B8249";
   const pebbleRim = isDark ? "#D2DA9E" : "#B5BC86";
@@ -230,186 +237,144 @@ function MobileNavDock({
     <View
       style={[
         s.dockWrap,
-        isCompactPhone && { paddingHorizontal: 10 },
-        { backgroundColor: palette.canvas },
+        {
+          height: DOCK_BAR_H + bottomInset,
+          backgroundColor: barFront,
+        },
       ]}
+      onLayout={(e) => {
+        const w = e.nativeEvent.layout.width;
+        if (Math.abs(w - dockWidth) > 0.5) setDockWidth(w);
+      }}
     >
-      <View
-        style={s.dockShadowWrap}
-        onLayout={(e) => {
-          const w = e.nativeEvent.layout.width;
-          if (Math.abs(w - dockWidth) > 0.5) setDockWidth(w);
-        }}
-      >
-        {/* Clipped sculpted capsule with sliding back 3D lip + carved front notch */}
-        <View
-          pointerEvents="none"
-          style={[
-            s.dockBgClip,
-            {
-              borderColor: barStroke,
-            },
-          ]}
-        >
-          {dockWidth > 0 && (
-            <>
-              {/* Raised back ridge for tactile sculpted thickness */}
-              <Animated.View
-                style={[
-                  s.notchSvgLayer,
-                  {
-                    top: 0,
-                    width: wideW,
-                    opacity: readyOpacity,
-                    transform: [{ translateX: svgTranslateX }],
-                  },
-                ]}
-              >
-                <Svg width={wideW} height={DOCK_BAR_H + 14}>
-                  <Path d={notchFillPath} fill={barBackLip} />
-                  <Path
-                    d={notchStrokePath}
-                    fill="none"
-                    stroke={barStroke}
-                    strokeWidth={1.1}
-                    opacity={0.6}
-                  />
-                </Svg>
-              </Animated.View>
-
-              {/* Main front cream/charcoal sculpted bar with curved valley notch */}
-              <Animated.View
-                style={[
-                  s.notchSvgLayer,
-                  {
-                    top: DOCK_LIP,
-                    width: wideW,
-                    opacity: readyOpacity,
-                    transform: [{ translateX: svgTranslateX }],
-                  },
-                ]}
-              >
-                <Svg width={wideW} height={DOCK_BAR_H + 14}>
-                  <Path d={notchFillPath} fill={barFront} />
-                  <Path
-                    d={notchStrokePath}
-                    fill="none"
-                    stroke={barStroke}
-                    strokeWidth={1.5}
-                  />
-                </Svg>
-              </Animated.View>
-            </>
-          )}
-        </View>
-
-        {/* Floating Organic Pebble Pod (lives outside the clip so it rises cleanly above the notch) */}
+      {/* Solid opaque flush fill extending across full width & bottom safe area */}
+      <View pointerEvents="none" style={[s.dockBgClip, { overflow: "visible" }]}>
         {dockWidth > 0 && (
           <Animated.View
-            pointerEvents="none"
             style={[
-              s.pebblePod,
+              s.notchSvgLayer,
               {
+                top: -16,
+                width: wideW,
+                height: DOCK_BAR_H + bottomInset + 24,
                 opacity: readyOpacity,
-                transform: [
-                  { translateX: pebbleTranslateX },
-                  { translateY: pebbleDip },
-                  { scale: pebbleScale },
-                ],
+                transform: [{ translateX: svgTranslateX }],
               },
             ]}
           >
-            <Svg width={PEBBLE_W} height={PEBBLE_H + 4} viewBox="0 0 64 52">
-              <Defs>
-                <LinearGradient id="moxiePebbleGrad" x1="0" y1="0" x2="1" y2="1">
-                  <Stop offset="0%" stopColor={pebbleTop} />
-                  <Stop offset="100%" stopColor={pebbleBottom} />
-                </LinearGradient>
-              </Defs>
-              {/* Soft organic pebble contact shadow (no rectangular Android elevation box) */}
+            <Svg width={wideW} height={DOCK_BAR_H + bottomInset + 24}>
+              <Path d={notchFillPath} fill={barFront} />
               <Path
-                d="M 10 29 C 7 16, 22 8, 38 10 C 53 12, 59 24, 54 35 C 49 45, 31 48, 19 43 C 12 40, 11 35, 10 29 Z"
-                fill={isDark ? "#000000" : "#3B3124"}
-                opacity={isDark ? 0.35 : 0.16}
-              />
-              <Path
-                d="M 10 25 C 7 12, 22 4, 38 6 C 53 8, 59 20, 54 31 C 49 41, 31 44, 19 39 C 12 36, 11 31, 10 25 Z"
-                fill="url(#moxiePebbleGrad)"
-                stroke={pebbleRim}
-                strokeWidth={1.1}
+                d={notchStrokePath}
+                fill="none"
+                stroke={barStroke}
+                strokeWidth={0.9}
               />
             </Svg>
-            <View style={s.pebbleIconCenter}>
-              <Icon
-                name={activeItem.icon}
-                size={21}
-                color={pebbleIconColor}
-              />
-            </View>
           </Animated.View>
         )}
+      </View>
 
-        {/* Interactive Tab Row */}
-        <View
+      {/* Floating Organic Pebble Pod */}
+      {dockWidth > 0 && (
+        <Animated.View
+          pointerEvents="none"
           style={[
-            s.dock,
-            { paddingHorizontal: isCompactPhone ? 8 : 16 },
+            s.pebblePod,
+            {
+              opacity: readyOpacity,
+              transform: [
+                { translateX: pebbleTranslateX },
+                { translateY: pebbleDip },
+                { scale: pebbleScale },
+              ],
+            },
           ]}
         >
-          {tabs.map((item) => {
-            const active = tab === item.title;
-            return (
-              <Pressable
-                key={item.title}
-                accessibilityRole="tab"
-                accessibilityLabel={item.title}
-                accessibilityState={{ selected: active }}
-                onLayout={(e) => {
-                  const { x, width } = e.nativeEvent.layout;
-                  const cx = x + width / 2;
-                  setCenters((prev) => {
-                    const existing = prev[item.title];
-                    if (existing !== undefined && Math.abs(existing - cx) < 0.5) {
-                      return prev;
-                    }
-                    return { ...prev, [item.title]: cx };
-                  });
-                }}
-                onPress={() => onSelect(item.title)}
-                style={({ pressed }) => [
-                  s.navItem,
+          <Svg width={PEBBLE_W} height={PEBBLE_H + 4} viewBox="0 0 64 52">
+            <Defs>
+              <LinearGradient id="moxiePebbleGrad" x1="0" y1="0" x2="1" y2="1">
+                <Stop offset="0%" stopColor={pebbleTop} />
+                <Stop offset="100%" stopColor={pebbleBottom} />
+              </LinearGradient>
+            </Defs>
+            <Path
+              d="M 10 29 C 7 16, 22 8, 38 10 C 53 12, 59 24, 54 35 C 49 45, 31 48, 19 43 C 12 40, 11 35, 10 29 Z"
+              fill={isDark ? "#000000" : "#3B3124"}
+              opacity={isDark ? 0.35 : 0.16}
+            />
+            <Path
+              d="M 10 25 C 7 12, 22 4, 38 6 C 53 8, 59 20, 54 31 C 49 41, 31 44, 19 39 C 12 36, 11 31, 10 25 Z"
+              fill="url(#moxiePebbleGrad)"
+              stroke={pebbleRim}
+              strokeWidth={1}
+            />
+          </Svg>
+          <View style={s.pebbleIconCenter}>
+            <Icon name={activeItem.icon} size={21} color={pebbleIconColor} />
+          </View>
+        </Animated.View>
+      )}
+
+      {/* Interactive Tab Row */}
+      <View
+        style={[
+          s.dock,
+          {
+            paddingBottom: bottomInset + 6,
+            paddingHorizontal: isCompactPhone ? 6 : 12,
+          },
+        ]}
+      >
+        {tabs.map((item) => {
+          const active = tab === item.title;
+          return (
+            <Pressable
+              key={item.title}
+              accessibilityRole="tab"
+              accessibilityLabel={item.title}
+              accessibilityState={{ selected: active }}
+              onLayout={(e) => {
+                const { x, width } = e.nativeEvent.layout;
+                const cx = x + width / 2;
+                setCenters((prev) => {
+                  const existing = prev[item.title];
+                  if (existing !== undefined && Math.abs(existing - cx) < 0.5) {
+                    return prev;
+                  }
+                  return { ...prev, [item.title]: cx };
+                });
+              }}
+              onPress={() => onSelect(item.title)}
+              style={({ pressed }) => [
+                s.navItem,
+                {
+                  flex: item.title === "Community" ? 1.2 : 0.95,
+                  opacity: pressed && !active ? 0.65 : 1,
+                },
+              ]}
+            >
+              <View style={{ opacity: active ? 0 : 1 }}>
+                <Icon name={item.icon} size={19} color={inactiveColor} />
+              </View>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                style={[
+                  s.navLabel,
+                  isCompactPhone && { fontSize: 9.5, letterSpacing: 0 },
                   {
-                    flex: item.title === "Community" ? 1.2 : 0.95,
-                    opacity: pressed && !active ? 0.65 : 1,
+                    color: active ? palette.ink : inactiveColor,
+                    fontWeight: active ? "700" : "500",
                   },
                 ]}
               >
-                <View style={{ opacity: active ? 0 : 1 }}>
-                  <Icon
-                    name={item.icon}
-                    size={19}
-                    color={inactiveColor}
-                  />
-                </View>
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.8}
-                  style={[
-                    s.navLabel,
-                    isCompactPhone && { fontSize: 9.5, letterSpacing: 0 },
-                    {
-                      color: active ? palette.ink : inactiveColor,
-                      fontWeight: active ? "700" : "500",
-                    },
-                  ]}
-                >
-                  {item.title}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+                {item.title}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
     </View>
   );
@@ -570,6 +535,7 @@ function Moxie() {
   const [category, setCategory] = useState<Category | "All">("All");
   const [activity, setActivity] = useState<Activity>(activities[0]);
   const [supportError, setSupportError] = useState("");
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const preferences = usePreferences(currentUser?.id ?? null);
   const scroll = useRef<React.ElementRef<typeof ScrollView>>(null);
 
@@ -655,7 +621,6 @@ function Moxie() {
   const shortlist = mood
     ? recommendations(mood)
     : [activities[0], activities[1], activities[2]];
-  const week = lastSevenDays(preferences.checkIns);
   const streak = computeStreak(preferences.checkIns);
   const journalEntries = [...preferences.checkIns]
     .filter((entry) => entry.journal && entry.journal.trim())
@@ -824,7 +789,7 @@ function Moxie() {
           { backgroundColor: palette.canvas },
           isWide && s.shellWide,
         ]}
-        edges={["top", "bottom"]}
+        edges={["top"]}
       >
         <StatusBar style={isDark ? "light" : "dark"} />
 
@@ -1006,7 +971,7 @@ function Moxie() {
               s.content,
               isWide && s.contentWide,
               isDesktop && s.contentDesktop,
-              !isWide && screen === "main" && { paddingBottom: 24 },
+              !isWide && screen === "main" && { paddingBottom: 48 },
             ]}
             showsVerticalScrollIndicator={false}
           >
@@ -1031,7 +996,7 @@ function Moxie() {
             {/* ==================== CONFIRM ==================== */}
             {screen === "confirm" && (
               <FadeSlideIn>
-                <View style={[isWide && s.twoCol]}>
+                <View style={[{ gap: 18 }, isWide && s.twoCol]}>
                   <View style={[{ gap: 18 }, isWide && { flex: 1 }]}>
                     {result ? (
                       <ExpressionSummary
@@ -1303,7 +1268,7 @@ function Moxie() {
                 </View>
 
                 {/* Hero Bento Row */}
-                <View style={[isWide && s.heroBento]}>
+                <View style={[{ gap: 18 }, isWide && s.heroBento]}>
                   <View
                     style={[
                       s.hero,
@@ -1489,9 +1454,7 @@ function Moxie() {
                       </View>
                     </View>
 
-                    <HoverCard
-                      onPress={() => setTab("You")}
-                      accessibilityLabel="Open 7-day mood strip and progress"
+                    <View
                       style={[
                         s.darkCard,
                         {
@@ -1500,66 +1463,18 @@ function Moxie() {
                         },
                       ]}
                     >
-                      <View style={s.rowBetween}>
-                        <Text
-                          style={[s.darkEyebrow, { color: palette.amber }]}
-                        >
-                          WEEKLY RHYTHM
-                        </Text>
-                        <Text
-                          style={[s.darkArrow, { color: palette.anchorText }]}
-                        >
-                          View space ↗
-                        </Text>
-                      </View>
-                      <View style={s.miniWeek}>
-                        {week.map((day) => {
-                          const m = moods.find((item) => item.id === day.mood);
-                          return (
-                            <View key={day.date} style={s.miniDayCol}>
-                              <View
-                                style={[
-                                  s.miniDayDot,
-                                  m
-                                    ? {
-                                        backgroundColor: isDark
-                                          ? "#3D3124"
-                                          : moodTintFor(m.id),
-                                        borderColor: palette.amber,
-                                      }
-                                    : { borderColor: "#635144" },
-                                ]}
-                              >
-                                {m ? (
-                                  <MoodIconSvg mood={m.id} size={14} />
-                                ) : (
-                                  <Text
-                                    style={{ fontSize: 12, color: "#9C8978" }}
-                                  >
-                                    ·
-                                  </Text>
-                                )}
-                              </View>
-                              <Text
-                                style={[
-                                  s.miniDayLabel,
-                                  { color: palette.anchorMuted },
-                                ]}
-                              >
-                                {day.weekday}
-                              </Text>
-                            </View>
-                          );
-                        })}
-                      </View>
                       <Text
-                        style={[s.darkBody, { color: palette.anchorMuted }]}
+                        style={[s.darkEyebrow, { color: palette.amber }]}
                       >
-                        {streak > 0
-                          ? `${streak}-day check-in streak · ${preferences.completed} moments completed`
-                          : "Build a gentle check-in streak — stored privately on this device."}
+                        WEEKLY RHYTHM
                       </Text>
-                    </HoverCard>
+                      <CompactStreakStrip
+                        checkIns={preferences.checkIns}
+                        streak={streak}
+                        darkCard
+                        onExpand={() => setCalendarOpen(true)}
+                      />
+                    </View>
                   </View>
                 </View>
 
@@ -1595,7 +1510,7 @@ function Moxie() {
 
                 {/* Bottom Split: Soundtrack + Community Spotlight */}
                 <FadeSlideIn delay={120} gap={18}>
-                  <View style={[s.bottomSplit, isWide && s.twoCol]}>
+                  <View style={[s.bottomSplit, { gap: 18 }, isWide && s.twoCol]}>
                     <View style={isWide ? { flex: 1.25 } : undefined}>
                       {mood ? (
                         <MusicSuggestions mood={mood} columns={false} />
@@ -1896,7 +1811,7 @@ function Moxie() {
                   {isWide && <ThemeToggle />}
                 </View>
 
-                <View style={[isWide && s.twoCol]}>
+                <View style={[{ gap: 18 }, isWide && s.twoCol]}>
                   <View style={[{ gap: 18 }, isWide && { flex: 1.15 }]}>
                     <View style={s.statsRow}>
                       <View
@@ -1926,11 +1841,14 @@ function Moxie() {
                           },
                         ]}
                       >
-                        <StatPop
-                          value={streak}
-                          color={palette.amber}
-                          style={s.statNumber}
-                        />
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                          <GlowingFireball active={streak > 0} size={28} />
+                          <StatPop
+                            value={streak}
+                            color={palette.amber}
+                            style={s.statNumber}
+                          />
+                        </View>
                         <Text
                           style={[s.meta, { color: palette.anchorMuted }]}
                         >
@@ -1948,68 +1866,11 @@ function Moxie() {
                         },
                       ]}
                     >
-                      <View style={s.rowBetween}>
-                        <Text style={[s.sectionTitle, { color: palette.ink }]}>
-                          7-Day Mood Strip
-                        </Text>
-                        <Icon name="calendar" size={16} color={palette.amber} />
-                      </View>
-                      <View style={s.weekRow}>
-                        {week.map((day) => {
-                          const m = moods.find((item) => item.id === day.mood);
-                          return (
-                            <View
-                              key={day.date}
-                              accessibilityLabel={`${day.date}: ${m ? m.label : "No check-in"}${day.hasJournal ? ", journal saved" : ""}`}
-                              style={s.dayCol}
-                            >
-                              <View
-                                style={[
-                                  s.dayDot,
-                                  {
-                                    backgroundColor: m
-                                      ? moodTintFor(m.id)
-                                      : palette.canvas,
-                                    borderColor: m
-                                      ? palette.accent
-                                      : palette.border,
-                                  },
-                                ]}
-                              >
-                                {m ? (
-                                  <MoodIconSvg mood={m.id} size={18} />
-                                ) : (
-                                  <Text
-                                    style={{
-                                      fontSize: 16,
-                                      color: palette.muted,
-                                    }}
-                                  >
-                                    ·
-                                  </Text>
-                                )}
-                              </View>
-                              <Text
-                                style={[s.dayLabel, { color: palette.muted }]}
-                              >
-                                {day.weekday}
-                              </Text>
-                              {day.hasJournal && (
-                                <View
-                                  style={[
-                                    s.journalPip,
-                                    { backgroundColor: palette.terracotta },
-                                  ]}
-                                />
-                              )}
-                            </View>
-                          );
-                        })}
-                      </View>
-                      <Text style={[s.meta, { color: palette.muted }]}>
-                        Stored privately in AsyncStorage. Terracotta dots mark
-                        days with a micro-journal note.
-                      </Text>
+                      <CompactStreakStrip
+                        checkIns={preferences.checkIns}
+                        streak={streak}
+                        onExpand={() => setCalendarOpen(true)}
+                      />
                     </View>
 
                     {/* Local Journal & Activity History */}
@@ -2215,47 +2076,13 @@ function Moxie() {
                         },
                       ]}
                     >
-                      <View
-                        style={[
-                          s.iconBadge,
-                          { backgroundColor: palette.sageMist },
-                        ]}
-                      >
-                        <Icon name="shield" size={18} color={palette.ink} />
-                      </View>
                       <Text style={[s.sectionTitle, { color: palette.ink }]}>
-                        Private by design
-                      </Text>
-                      <Text style={[s.body, { color: palette.muted }]}>
-                        Selfies, GPS walk tracks, steps, doodles, grounding
-                        logs, and micro-journals stay strictly on this device.
-                        Optional Moxie Community accounts store your email,
-                        role, Circles, rooms, connections, and messages on the
-                        self-hosted Moxie server.
-                      </Text>
-                    </View>
-
-                    <View
-                      style={[
-                        s.infoCard,
-                        {
-                          backgroundColor: palette.surface,
-                          borderColor: palette.border,
-                        },
-                      ]}
-                    >
-                      <Text style={[s.sectionTitle, { color: palette.ink }]}>
-                        Account & data
-                      </Text>
-                      <Text style={[s.body, { color: palette.muted }]}>
-                        {currentUser
-                          ? `Signed in as ${currentUser.name}. Manage your profile, sign out, reset local data, or delete your account from the Account section.`
-                          : "Sign in to sync Community and isolate your local history, or manage and reset device data in Account."}
+                        Account &amp; data
                       </Text>
                       <Button
                         secondary
                         icon="settings"
-                        title="Open Account & Data"
+                        title="Open Account & Privacy Policy"
                         onPress={() => setScreen("account")}
                       />
                     </View>
@@ -2276,7 +2103,7 @@ function Moxie() {
             )}
           </ScrollView>
 
-          {/* Mobile Bottom Navigation Dock with Sliding Active Pill */}
+          {/* Mobile Bottom Navigation Dock (flush to bottom & sides) */}
           {!isWide && screen === "main" && (
             <MobileNavDock
               tab={tab}
@@ -2286,6 +2113,13 @@ function Moxie() {
           )}
         </View>
       </SafeAreaView>
+
+      <StreakCalendarModal
+        visible={calendarOpen}
+        onClose={() => setCalendarOpen(false)}
+        checkIns={preferences.checkIns}
+        streak={streak}
+      />
     </View>
   );
 }
@@ -2719,16 +2553,9 @@ const s = StyleSheet.create({
   },
   dockWrap: {
     width: "100%",
-    paddingHorizontal: 14,
-    paddingTop: 22,
-    paddingBottom: 10,
-    alignItems: "center",
-  },
-  dockShadowWrap: {
-    width: "100%",
-    maxWidth: 460,
-    height: DOCK_BAR_H,
     position: "relative",
+    overflow: "visible",
+    borderTopWidth: 0,
   },
   dockBgClip: {
     position: "absolute",
@@ -2736,27 +2563,20 @@ const s = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    borderRadius: DOCK_CORNER_R,
-    borderLeftWidth: 1.4,
-    borderRightWidth: 1.4,
-    borderBottomWidth: 1.4,
-    borderTopWidth: 0,
-    overflow: "hidden",
   },
   notchSvgLayer: {
     position: "absolute",
     left: 0,
-    height: DOCK_BAR_H + 14,
   },
   pebblePod: {
     position: "absolute",
-    top: -15,
+    top: -32,
     left: 0,
     width: PEBBLE_W,
     height: PEBBLE_H + 4,
     alignItems: "center",
     justifyContent: "center",
-    zIndex: 3,
+    zIndex: 5,
   },
   pebbleIconCenter: {
     position: "absolute",
@@ -2769,13 +2589,12 @@ const s = StyleSheet.create({
   },
   dock: {
     width: "100%",
-    height: DOCK_BAR_H,
+    flex: 1,
     flexDirection: "row",
     alignItems: "flex-end",
-    paddingTop: 12,
-    paddingBottom: 10,
+    paddingTop: 10,
     position: "relative",
-    zIndex: 4,
+    zIndex: 6,
   },
   navItem: {
     flex: 1,

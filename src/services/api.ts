@@ -33,7 +33,7 @@ export async function api<T>(
   const abort = () => controller.abort();
   options.signal?.addEventListener("abort", abort);
   if (options.signal?.aborted) controller.abort();
-  const timer = setTimeout(abort, 25000);
+  const timer = setTimeout(abort, 30000);
   try {
     const response = await fetch(`${apiBase}${path}`, {
       method: options.method || "GET",
@@ -62,6 +62,8 @@ export async function api<T>(
   }
 }
 
+export type VerificationStatus = "none" | "pending" | "verified" | "rejected";
+
 export type Peer = {
   id: string;
   name: string;
@@ -69,10 +71,21 @@ export type Peer = {
   specialty: string | null;
   bio: string | null;
   isVerifiedGuide: boolean;
+  verificationStatus?: VerificationStatus;
+  publicKey?: string | null;
 };
 
 export type UserProfile = Peer & {
-  email: string;
+  email: string | null;
+  phone: string | null;
+  emailVerified: boolean;
+  phoneVerified: boolean;
+  dob: string | null;
+  age: number | null;
+  gender: string | null;
+  notificationsSilent: boolean;
+  licenseNumber: string | null;
+  verificationNote: string | null;
   mood: Mood | null;
   discoverable: boolean;
 };
@@ -88,6 +101,7 @@ export type ChatMessage = {
   id: number;
   sender: string;
   body: string;
+  encrypted?: boolean;
   created: number;
 };
 
@@ -118,10 +132,15 @@ export type CircleSummary = {
   isCreator: boolean;
 };
 
+export type GuidePostKind = "guidance" | "video" | "image" | "faq";
+
 export type CircleGuide = {
   id: string;
+  kind: GuidePostKind;
   title: string;
   body: string;
+  mediaUrl: string | null;
+  mediaMime: string | null;
   pinned: boolean;
   created: number;
   author: {
@@ -144,4 +163,44 @@ export type MoodRoom = {
   joined: boolean;
   expiresAt: number;
   created: number;
+};
+
+export type InboxNotification = {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  refType: string | null;
+  refId: string | null;
+  isRead: boolean;
+  created: number;
+};
+
+export type FaqItem = {
+  id: string;
+  source: "guide" | "qa";
+  kind: GuidePostKind;
+  circleId: string;
+  circleTitle: string;
+  moodTag: Mood;
+  category: string;
+  title: string;
+  body: string;
+  mediaUrl: string | null;
+  pinned: boolean;
+  authorName: string;
+  authorSpecialty: string | null;
+  created: number;
+  score: number;
+};
+
+export type SupportTicket = {
+  id: string;
+  category: string;
+  subject: string;
+  body: string;
+  status: string;
+  adminReply: string | null;
+  created: number;
+  updatedAt: number;
 };

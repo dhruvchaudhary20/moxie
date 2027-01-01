@@ -2,10 +2,15 @@
   "expo": {
     "name": "Moxie",
     "slug": "moxie",
-    "version": "1.0.1",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F8F5E4"
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.moxie.app",
@@ -16,7 +21,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#F5EECD",
+        "backgroundColor": "#F8F5E4",
         "foregroundImage": "./assets/adaptive-icon.png"
       },
       "predictiveBackGestureEnabled": false,
@@ -54,9 +59,25 @@
       "expo-asset",
       "expo-router",
       "expo-secure-store",
-      "expo-video"
+      "expo-video",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#7E834B"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Moxie to pick a certification photo or Circle guide image."
+        }
+      ],
+      "expo-document-picker"
     ],
     "web": {
+      "name": "Moxie — Grounded everyday wellness",
+      "shortName": "Moxie",
       "favicon": "./assets/favicon.png",
       "output": "single"
     },
