@@ -2,14 +2,14 @@
 
 Grounded everyday wellness with private, on-device expression checks, guided micro-activities, local check-in streaks & micro-journaling, Spotify suggestions, Expert-Led Circles, and Multi-User Mood Rooms.
 
-## Download for Android (v1.3.0)
+## Download for Android (v1.4.0)
 
 - **Latest release page:** https://github.com/dhruvchaudhary20/moxie/releases/latest
-- **Direct APK download (`v1.3.0`, Android 7.0+):** https://github.com/dhruvchaudhary20/moxie/releases/download/v1.3.0/Moxie-v1.3.0.apk
+- **Direct APK download (`v1.4.0`, Android 7.0+):** https://github.com/dhruvchaudhary20/moxie/releases/download/v1.4.0/Moxie-v1.4.0.apk
 
 ## Three Connected Surfaces
 
-1. **Android / iOS App (`Moxie v1.3.0`):** On-device expression scan, 8 active monitored activities, connected Sunday-start Duolingo-style streak calendar with animated fireball, Day/Month/Year DOB dropdowns, preset + 1:1 cropped profile avatars, Spotify-first collapsible music player, Guide Circles (text/video/image/FAQ + smart search), Moxie Companion wellness chatbot inside Community, typing dots indicator in chats, Settings Hub (Theme, 15 languages, App & Community Notifications, Haptics, App Lock PIN + Biometrics, Privacy Policy, Help & Support), E2EE 1-on-1 peer chat, and square dot-matrix OTP verification.
+1. **Android / iOS App (`Moxie v1.4.0`):** On-device expression scan, 8 active monitored activities, connected Sunday-start Duolingo-style streak calendar with animated fireball, Day/Month/Year DOB dropdowns, preset + 1:1 cropped profile avatars, Spotify-first collapsible music player, Guide Circles (text/video/image/FAQ + smart search), context-aware Moxie Companion wellness & app assistant, typing dots in chats, Settings Hub (Theme, expanded 15-language translations, App & Community Notifications, Haptics, App Lock PIN + Biometrics + Web keyboard input, Privacy Policy, Help & Support), E2EE 1-on-1 peer chat, and square dot-matrix OTP verification.
 2. **Standalone Website (`moxie-web`):** Static export built with `npm run build:web` (`dist/`) and configured in `render.yaml` as a separate Render Static Site talking to `https://moxie-api-otep.onrender.com`.
 3. **Server Admin Dashboard (`/admin`):** Served at `https://moxie-api-otep.onrender.com/admin` — first-time login uses `ADMIN_USER` / `ADMIN_PASS` and immediately requires creating your real admin account (username, strong password, email & mobile verification), permanently retiring the default bootstrap account. Supports multiple admins, Guide credential PDF/photo review, user & database explorer, E2EE-aware chat monitoring & clearing, customer support tickets, and audit logs.
 

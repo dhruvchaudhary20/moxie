@@ -454,6 +454,35 @@ test("companion chatbot detects crisis & exam stress, and typing indicators work
   assert.equal(exam.data.intent, "exam_stress");
   assert.ok(Array.isArray(exam.data.actions) && exam.data.actions.length >= 1);
 
+  // Personal context: "what is my name?" replies accurately using signed-in profile
+  const askName = await call("/api/companion", a.token, {
+    message: "what is my name?",
+    mood: "calm",
+  });
+  assert.equal(askName.status, 200);
+  assert.equal(askName.data.intent, "ask_name");
+  assert.ok(askName.data.reply.includes("Kabir"));
+
+  // Moxie feature guidance & honest general-question handling
+  const feature = await call("/api/companion", a.token, {
+    message: "How do mood rooms and room codes work?",
+  });
+  assert.equal(feature.data.intent, "app_rooms");
+
+  const general = await call("/api/companion", a.token, {
+    message: "what is the capital of France?",
+  });
+  assert.equal(general.data.intent, "general_question");
+
+  // Follow-up choice "a" resolves cleanly
+  const follow = await call("/api/companion", a.token, {
+    message: "a",
+    history: [
+      { role: "assistant", text: "Would you like (a) a quick grounding reset, (b) practical steps, or (c) just being heard?" },
+    ],
+  });
+  assert.equal(follow.data.intent, "followup_grounding");
+
   // Typing indicators show peer typing to others, never to self
   const setTyping = await call("/api/typing", a.token, {
     scope: "room",

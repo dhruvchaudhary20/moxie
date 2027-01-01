@@ -4,6 +4,10 @@
   let currentTab = "overview";
   let activeAdmin = null;
   let pendingAction = null;
+  let lastOverview = null;
+  let guideFilter = "all";
+  let guideQuery = "";
+  let reportsChartMode = "community";
 
   const $ = (id) => document.getElementById(id);
   const esc = (v) =>
@@ -54,20 +58,41 @@
     $("setup-view").classList.add("hidden");
     $("login-view").classList.remove("hidden");
   }
-
   function showSetup() {
     $("login-view").classList.add("hidden");
     $("app-view").classList.add("hidden");
     $("setup-view").classList.remove("hidden");
   }
-
   function showApp(admin) {
     activeAdmin = admin;
     $("login-view").classList.add("hidden");
     $("setup-view").classList.add("hidden");
     $("app-view").classList.remove("hidden");
-    $("admin-actor").textContent = admin?.username || "Admin";
+    const initials = (admin?.username || "AD").slice(0, 2).toUpperCase();
+    if ($("admin-avatar")) {
+      $("admin-avatar").textContent = initials;
+      $("admin-avatar").title = admin?.username || "Admin";
+    }
     void renderTab(currentTab);
+  }
+
+  function exportSummaryCsv() {
+    const c = lastOverview?.counts;
+    if (!c) {
+      toast("Load Overview first to export metrics.", true);
+      return;
+    }
+    const rows = [
+      ["Metric", "Value"],
+      ...Object.entries(c).map(([k, v]) => [k, String(v)]),
+    ];
+    const csv = rows.map((r) => r.map((x) => `"${x.replace(/"/g, '""')}"`).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `moxie-admin-summary-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    toast("Exported summary CSV.");
   }
 
   function openHeavyConfirm({ title, warning, execute }) {
@@ -84,7 +109,6 @@
     $("confirm-error").classList.add("hidden");
     $("confirm-modal").classList.remove("hidden");
   }
-
   function closeConfirm() {
     pendingAction = null;
     $("confirm-modal").classList.add("hidden");
@@ -103,16 +127,13 @@
   $("confirm-step-2").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!pendingAction) return;
-    const phrase = $("confirm-phrase").value.trim();
-    const adminUsername = $("reauth-user").value.trim();
-    const adminPassword = $("reauth-pass").value;
     $("confirm-error").classList.add("hidden");
     $("confirm-submit").disabled = true;
     try {
       await pendingAction({
-        confirmPhrase: phrase,
-        adminUsername,
-        adminPassword,
+        confirmPhrase: $("confirm-phrase").value.trim(),
+        adminUsername: $("reauth-user").value.trim(),
+        adminPassword: $("reauth-pass").value,
       });
       closeConfirm();
       await renderTab(currentTab);
@@ -177,63 +198,454 @@
     });
   });
 
+  function kpiTile(icon, val, label, sub, badge) {
+    return `
+      <div class="kpi-tile">
+        <div class="kpi-top">
+          <span class="kpi-ico">${esc(icon)}</span>
+          ${badge ? `<span class="kpi-badge">${esc(badge)}</span>` : ""}
+        </div>
+        <div class="kpi-val">${esc(val)}</div>
+        <div>
+          <div class="kpi-lbl">${esc(label)}</div>
+          <div class="kpi-sub">${esc(sub)}</div>
+        </div>
+      </div>`;
+  }
+
+  function renderCapsuleChart(items) {
+    const max = Math.max(1, ...items.map((x) => x.value));
+    const peakVal = Math.max(...items.map((x) => x.value));
+    return `
+      <div class="cap-chart">
+        ${items
+          .map((item) => {
+            const pct = Math.max(14, Math.round((item.value / max) * 100));
+            const isPeak = item.value === peakVal && peakVal > 0;
+            return `
+              <div class="cap-col">
+                <div class="cap-val">${isPeak || item.value > 0 ? esc(item.value) : ""}</div>
+                <div class="cap-bar ${isPeak ? "peak" : ""}" style="height:${pct}%"></div>
+                <div class="cap-lbl">${esc(item.label)}</div>
+              </div>`;
+          })
+          .join("")}
+      </div>`;
+  }
+
+  function renderArcGauge(pct, subText) {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    const totalTicks = 28;
+    const filledTicks = Math.round((clamped / 100) * totalTicks);
+    const ticks = Array.from({ length: totalTicks }, (_, i) => {
+      const angle = Math.PI + (i / (totalTicks - 1)) * Math.PI;
+      const cx = 110;
+      const cy = 104;
+      const r1 = 68;
+      const r2 = 86;
+      const x1 = cx + Math.cos(angle) * r1;
+      const y1 = cy + Math.sin(angle) * r1;
+      const x2 = cx + Math.cos(angle) * r2;
+      const y2 = cy + Math.sin(angle) * r2;
+      const col = i < filledTicks ? "#1e263b" : "rgba(83,102,132,0.22)";
+      return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${col}" stroke-width="5.5" stroke-linecap="round"/>`;
+    }).join("");
+    return `
+      <div class="gauge-wrap">
+        <svg width="220" height="122" viewBox="0 0 220 122" aria-label="${clamped}%">
+          ${ticks}
+          <text x="110" y="92" text-anchor="middle" font-size="30" font-weight="800" fill="#111522">${clamped}%</text>
+          <text x="110" y="112" text-anchor="middle" font-size="11" font-weight="600" fill="#536684">${esc(subText)}</text>
+        </svg>
+      </div>`;
+  }
+
+  function toggleBadge(id, count) {
+    const el = $(id);
+    if (!el) return;
+    if (count > 0) {
+      el.textContent = String(count);
+      el.classList.remove("hidden");
+    } else {
+      el.classList.add("hidden");
+    }
+  }
+
+  const META = {
+    overview: {
+      title: "Overview",
+      sub: "Live platform snapshot, community rhythm, and recent audit activity",
+      primaryLabel: "Review Guides",
+      primaryTab: "guides",
+    },
+    reports: {
+      title: "Your Statistics",
+      sub: "Community analytics, verification ratios, and exportable snapshots",
+      primaryLabel: "Open Moderation",
+      primaryTab: "guides",
+    },
+    guides: {
+      title: "Moderation",
+      sub: "Every Guide credential is reviewed manually before unlocking Circles",
+      primaryLabel: "View Users",
+      primaryTab: "users",
+    },
+    users: {
+      title: "Accounts",
+      sub: "Search, audit, and update member roles or verification status",
+      primaryLabel: "Open Chats",
+      primaryTab: "chats",
+    },
+    chats: {
+      title: "Chats & Clear",
+      sub: "Monitor room & circle activity, inspect E2EE thread metadata, and clear messages",
+      primaryLabel: "Support Tickets",
+      primaryTab: "tickets",
+    },
+    tickets: {
+      title: "Support Tickets",
+      sub: "Reply directly to member inboxes from Help & Support",
+      primaryLabel: "Open Overview",
+      primaryTab: "overview",
+    },
+    admins: {
+      title: "Admins",
+      sub: "Verify contact channels and manage multi-admin access",
+      primaryLabel: "Database",
+      primaryTab: "db",
+    },
+    db: {
+      title: "Database",
+      sub: "Read-only table inspector across live SQLite / Turso collections",
+      primaryLabel: "Overview",
+      primaryTab: "overview",
+    },
+  };
+
   async function renderTab(tab) {
     currentTab = tab;
-    document.querySelectorAll(".nav-btn").forEach((btn) => {
+    document.querySelectorAll(".nav-pill").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.tab === tab);
     });
-    const titles = {
-      overview: "Overview",
-      guides: "Guide Credential Approvals",
-      users: "Accounts Management",
-      chats: "Chat Monitoring & Clearing",
-      tickets: "Customer Support Tickets",
-      admins: "Admin Accounts & Verification",
-      db: "Database Explorer",
-    };
-    $("page-title").textContent = titles[tab] || "Admin";
+    const m = META[tab] || META.overview;
+    $("page-title").textContent = m.title;
+    $("page-subtitle").textContent = m.sub;
+    const pBtn = $("hero-primary-btn");
+    pBtn.textContent = m.primaryLabel;
+    pBtn.onclick = () => void renderTab(m.primaryTab);
+
     const content = $("content");
     content.innerHTML =
-      tab === "overview"
-        ? `<div class="skel-grid">${'<div class="skel kpi-s"></div>'.repeat(6)}</div><div class="skel card-s" style="height:220px"></div>`
-        : `<div class="skel bar-s" style="max-width:340px"></div>${'<div class="skel row-s"></div>'.repeat(4)}<div class="skel card-s"></div>`;
+      tab === "overview" || tab === "reports"
+        ? `<div class="skel-grid">${'<div class="skel kpi-s"></div>'.repeat(4)}</div><div class="skel chart-s"></div>`
+        : tab === "guides"
+          ? `<div class="skel-grid">${'<div class="skel card-s"></div>'.repeat(4)}</div>`
+          : `${'<div class="skel row-s"></div>'.repeat(5)}`;
 
     try {
       if (tab === "overview") {
         const data = await api("/api/admin/overview");
-        $("storage-label").textContent = `Storage: ${data.storage.toUpperCase()}`;
+        lastOverview = data;
+        $("storage-label").textContent = String(data.storage || "DB").toUpperCase();
         const c = data.counts;
         toggleBadge("badge-guides", c.pendingGuides);
         toggleBadge("badge-tickets", c.openTickets);
+        const guideTotal = c.verifiedGuides + c.pendingGuides;
+        const verPct = guideTotal > 0 ? (c.verifiedGuides / guideTotal) * 100 : 100;
+
         content.innerHTML = `
-          <div class="kpi-grid">
-            ${kpi(c.users, "Total Users")}
-            ${kpi(c.pendingGuides, "Pending Guides")}
-            ${kpi(c.verifiedGuides, "Verified Guides")}
-            ${kpi(c.openTickets, "Open Support Tickets")}
-            ${kpi(c.circles, "Circles")}
-            ${kpi(c.rooms, "Active Mood Rooms")}
-            ${kpi(c.connections, "Peer Connections")}
-            ${kpi(c.messages, "Total Messages")}
-            ${kpi(c.reports, "Safety Reports")}
+          <div class="kpi-row">
+            ${kpiTile("👥", c.users, "Total Users", "Registered Moxie accounts", "LIVE")}
+            ${kpiTile("🛡", c.pendingGuides, "Pending Guides", "Awaiting credential review", c.pendingGuides > 0 ? "ACTION" : "CLEAR")}
+            ${kpiTile("💬", c.messages, "Total Messages", "Rooms, Circles & E2EE threads", `${c.circles} circles`)}
+            ${kpiTile("✉", c.openTickets, "Open Support", "Tickets needing a reply", c.openTickets > 0 ? "OPEN" : "DONE")}
           </div>
-          <div class="card">
-            <h3>Recent Admin Audit Log</h3>
+
+          <div class="split-2">
+            <div class="ice-card" style="margin-bottom:0">
+              <div class="row-between">
+                <div>
+                  <h3 style="font-size:17px">Activity Overview</h3>
+                  <p class="tiny muted" style="margin:2px 0 0">Live entity totals across Moxie</p>
+                </div>
+                <span class="chip dark-pill">Live Snapshot</span>
+              </div>
+              ${renderCapsuleChart([
+                { label: "Users", value: c.users },
+                { label: "Guides", value: c.verifiedGuides },
+                { label: "Pending", value: c.pendingGuides },
+                { label: "Circles", value: c.circles },
+                { label: "Rooms", value: c.rooms },
+                { label: "Peers", value: c.connections },
+                { label: "Msgs", value: c.messages },
+                { label: "Reports", value: c.reports },
+              ])}
+            </div>
+
+            <div class="ice-card" style="margin-bottom:0">
+              <h3 style="font-size:17px">Guide Verification</h3>
+              <p class="tiny muted" style="margin:2px 0 0">Verified vs pending specialist ratio</p>
+              ${renderArcGauge(verPct, "Verified Guides")}
+              <div class="mini-stat-row">
+                <div class="mini-tile"><strong>${esc(c.verifiedGuides)}</strong><span>Verified</span></div>
+                <div class="mini-tile"><strong>${esc(c.pendingGuides)}</strong><span>Pending</span></div>
+                <div class="mini-tile"><strong>${esc(c.reports)}</strong><span>Reports</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="ice-card">
+            <div class="row-between">
+              <h3 style="font-size:17px">Recent Admin Audit Log</h3>
+              <span class="chip">${data.recentLogs.length} entries</span>
+            </div>
             <div class="table-wrap">
               <table>
                 <thead><tr><th>Time</th><th>Admin</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead>
                 <tbody>
-                  ${data.recentLogs.map((l) => `<tr>
+                  ${data.recentLogs
+                    .map(
+                      (l) => `<tr>
                     <td class="tiny">${esc(fmtDate(l.created))}</td>
-                    <td>${esc(l.admin_email)}</td>
+                    <td><strong>${esc(l.admin_email)}</strong></td>
                     <td><span class="chip">${esc(l.action)}</span></td>
                     <td class="tiny">${esc(l.target_type)}:${esc(String(l.target_id).slice(0, 12))}</td>
                     <td class="tiny muted">${esc(l.detail)}</td>
-                  </tr>`).join("") || `<tr><td colspan="5" class="muted">No audit entries yet.</td></tr>`}
+                  </tr>`,
+                    )
+                    .join("") || `<tr><td colspan="5" class="muted">No audit entries yet.</td></tr>`}
                 </tbody>
               </table>
             </div>
           </div>`;
+      } else if (tab === "reports") {
+        const data = lastOverview || (await api("/api/admin/overview"));
+        lastOverview = data;
+        const c = data.counts;
+        const guideTotal = c.verifiedGuides + c.pendingGuides;
+        const verPct = guideTotal > 0 ? Math.round((c.verifiedGuides / guideTotal) * 100) : 100;
+        const chartSets = {
+          community: [
+            { label: "Circles", value: c.circles },
+            { label: "Rooms", value: c.rooms },
+            { label: "Peers", value: c.connections },
+            { label: "Msgs", value: c.messages },
+          ],
+          safety: [
+            { label: "Reports", value: c.reports },
+            { label: "Tickets", value: c.openTickets },
+            { label: "Pending", value: c.pendingGuides },
+            { label: "Verified", value: c.verifiedGuides },
+          ],
+          accounts: [
+            { label: "Users", value: c.users },
+            { label: "Guides", value: c.verifiedGuides },
+            { label: "Pending", value: c.pendingGuides },
+            { label: "Audit", value: data.recentLogs.length },
+          ],
+        };
+
+        content.innerHTML = `
+          <div class="split-3">
+            <div class="ice-card" style="margin-bottom:0">
+              <div class="spot-head">
+                <div class="spot-square">${esc((activeAdmin?.username || "AD").slice(0, 2).toUpperCase())}</div>
+                <div>
+                  <h3 style="font-size:17px">${esc(activeAdmin?.username || "Admin")}</h3>
+                  <span class="chip">Operator</span>
+                </div>
+              </div>
+              <div class="spot-row"><span class="muted">Storage Engine</span><strong>${esc(String(data.storage).toUpperCase())}</strong></div>
+              <div class="spot-row"><span class="muted">Email Verified</span><strong>${activeAdmin?.emailVerified ? "Yes" : "Pending"}</strong></div>
+              <div class="spot-row"><span class="muted">Phone Verified</span><strong>${activeAdmin?.phoneVerified ? "Yes" : "Pending"}</strong></div>
+              <div class="spot-row" style="border-bottom:0"><span class="muted">Audit Entries</span><strong>${esc(data.recentLogs.length)}</strong></div>
+            </div>
+
+            <div class="stack-col">
+              <div class="ice-card" style="margin-bottom:0">
+                <div class="row-between">
+                  <h3 style="font-size:15.5px">Performance</h3>
+                  <span class="chip verified">${verPct}%</span>
+                </div>
+                ${renderArcGauge(verPct, "Verification Rate")}
+              </div>
+              <div class="dark-contrast-card">
+                <div class="row-between">
+                  <h3 style="font-size:22px;color:#f4f7fc">Your<br>Reports</h3>
+                  <span class="chip glass" style="background:rgba(220,227,239,0.14);color:#dce3ef">CSV</span>
+                </div>
+                <p class="tiny" style="color:rgba(220,227,239,0.7);margin:8px 0 14px">Export current Moxie platform counts anytime.</p>
+                <div class="btn-group">
+                  <button class="icon-circle light" id="rep-dl" title="Download CSV">↓</button>
+                  <button class="icon-circle" id="rep-refresh" title="Refresh">↻</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="ice-card" style="margin-bottom:0">
+              <div class="row-between" style="margin-bottom:6px">
+                <h3 style="font-size:17px">Analytics</h3>
+                <div class="btn-group">
+                  ${["community", "safety", "accounts"]
+                    .map(
+                      (k) =>
+                        `<button class="btn ${reportsChartMode === k ? "dark-sm" : "ghost-dark"}" data-rep-mode="${k}">${k[0].toUpperCase() + k.slice(1)}</button>`,
+                    )
+                    .join("")}
+                </div>
+              </div>
+              ${renderCapsuleChart(chartSets[reportsChartMode] || chartSets.community)}
+            </div>
+          </div>
+
+          <div class="strip-5">
+            <div class="strip-item"><strong>${esc(c.users)}</strong><span>Total users</span></div>
+            <div class="strip-item"><strong>${esc(c.circles)}</strong><span>Guide circles</span></div>
+            <div class="strip-item"><strong>${esc(c.rooms)}</strong><span>Active rooms</span></div>
+            <div class="strip-item"><strong>${esc(c.connections)}</strong><span>Peer links</span></div>
+            <div class="strip-item"><strong>${esc(c.messages)}</strong><span>Messages stored</span></div>
+          </div>`;
+
+        $("rep-dl").addEventListener("click", exportSummaryCsv);
+        $("rep-refresh").addEventListener("click", async () => {
+          lastOverview = null;
+          await renderTab("reports");
+        });
+        content.querySelectorAll("[data-rep-mode]").forEach((btn) =>
+          btn.addEventListener("click", () => {
+            reportsChartMode = btn.dataset.repMode;
+            void renderTab("reports");
+          }),
+        );
+      } else if (tab === "guides") {
+        const data = await api("/api/admin/guides");
+        const pendingCount = data.applications.filter((a) => a.status === "pending").length;
+        toggleBadge("badge-guides", pendingCount);
+        const filtered = data.applications.filter((a) => {
+          const matchStatus = guideFilter === "all" || a.status === guideFilter;
+          const q = guideQuery.toLowerCase();
+          const matchQ =
+            !q ||
+            `${a.fullName} ${a.specialty} ${a.licenseNumber} ${a.email || ""}`
+              .toLowerCase()
+              .includes(q);
+          return matchStatus && matchQ;
+        });
+
+        content.innerHTML = `
+          <div class="filter-bar">
+            <input id="mod-search" class="filter-search" type="text" placeholder="Search name, specialty, or license…" value="${esc(guideQuery)}" />
+            <div class="filter-pills">
+              ${["all", "pending", "verified", "rejected"]
+                .map(
+                  (st) =>
+                    `<button class="f-pill ${guideFilter === st ? "active" : ""}" data-mod-filter="${st}">${st[0].toUpperCase() + st.slice(1)}</button>`,
+                )
+                .join("")}
+            </div>
+          </div>
+
+          <div class="mod-grid">
+            ${
+              filtered.length
+                ? filtered
+                    .map(
+                      (a) => `
+                <article class="mod-card">
+                  <button class="mod-preview" data-view-doc="${esc(a.userId)}" data-doc-name="${esc(a.docName)}" data-doc-mime="${esc(a.docMime)}">
+                    <div class="mod-preview-top">
+                      <span class="chip ${esc(a.status)}">${esc(a.status)}</span>
+                      <span class="chip dark-pill">${(a.docMime || "").includes("pdf") ? "PDF" : "IMG"}</span>
+                    </div>
+                    <span style="font-size:26px">📄</span>
+                    <span class="tiny" style="color:#dce3ef;font-weight:700">Inspect ${esc((a.docName || "Document").slice(0, 22))}</span>
+                  </button>
+                  <div class="mod-body">
+                    <div class="mod-title">${esc(a.fullName)}</div>
+                    <div class="tiny" style="color:#303d59;font-weight:700">${esc(a.specialty)}</div>
+                    <div class="tiny muted">ID: ${esc(a.licenseNumber)}</div>
+                    <div class="tiny muted">${esc(a.email || a.phone || "No contact")}</div>
+                    ${a.adminNote ? `<div class="tiny" style="color:#7b273c">${esc(a.adminNote)}</div>` : ""}
+                  </div>
+                  <div class="mod-actions">
+                    ${
+                      a.status !== "rejected"
+                        ? `<button class="btn ghost-dark" data-reject="${esc(a.userId)}" data-name="${esc(a.fullName)}">Decline</button>`
+                        : `<span></span>`
+                    }
+                    ${
+                      a.status !== "verified"
+                        ? `<button class="btn dark-sm" data-approve="${esc(a.userId)}" data-name="${esc(a.fullName)}">✓ Approve</button>`
+                        : `<span class="chip verified" style="text-align:center;padding:8px">Verified</span>`
+                    }
+                  </div>
+                </article>`,
+                    )
+                    .join("")
+                : `<div class="ice-card" style="grid-column:1/-1;text-align:center"><p class="muted">No Guide applications match this filter.</p></div>`
+            }
+          </div>`;
+
+        $("mod-search").addEventListener("input", (e) => {
+          const val = e.target.value;
+          const pos = e.target.selectionStart ?? val.length;
+          guideQuery = val;
+          void renderTab("guides").then(() => {
+            const inp = $("mod-search");
+            if (inp) {
+              inp.focus();
+              try {
+                inp.setSelectionRange(pos, pos);
+              } catch {}
+            }
+          });
+        });
+        content.querySelectorAll("[data-mod-filter]").forEach((btn) =>
+          btn.addEventListener("click", () => {
+            guideFilter = btn.dataset.modFilter;
+            void renderTab("guides");
+          }),
+        );
+        content.querySelectorAll("[data-view-doc]").forEach((btn) =>
+          btn.addEventListener("click", () =>
+            void viewGuideDoc(btn.dataset.viewDoc, btn.dataset.docName, btn.dataset.docMime),
+          ),
+        );
+        content.querySelectorAll("[data-approve]").forEach((btn) =>
+          btn.addEventListener("click", () => {
+            openHeavyConfirm({
+              title: `Approve Guide: ${btn.dataset.name}`,
+              warning: "This unlocks creating Circles and posting Guidance, videos, and pictures.",
+              execute: async (creds) => {
+                await api(`/api/admin/guides/${btn.dataset.approve}/review`, {
+                  method: "POST",
+                  body: { decision: "verified", ...creds },
+                });
+                toast("Guide approved and notified.");
+              },
+            });
+          }),
+        );
+        content.querySelectorAll("[data-reject]").forEach((btn) =>
+          btn.addEventListener("click", () => {
+            const note = prompt(
+              "Optional reason shown to the applicant:",
+              "Please upload a clearer certification photo or valid registration number.",
+            );
+            if (note === null) return;
+            openHeavyConfirm({
+              title: `Reject Guide: ${btn.dataset.name}`,
+              warning: `Reject application with note: "${note}"`,
+              execute: async (creds) => {
+                await api(`/api/admin/guides/${btn.dataset.reject}/review`, {
+                  method: "POST",
+                  body: { decision: "rejected", note, ...creds },
+                });
+                toast("Application marked rejected.");
+              },
+            });
+          }),
+        );
       } else if (tab === "admins") {
         const [meRes, listRes] = await Promise.all([
           api("/api/admin/me"),
@@ -241,19 +653,19 @@
         ]);
         activeAdmin = meRes.admin;
         content.innerHTML = `
-          <div class="card">
+          <div class="ice-card">
             <h3>Your Admin Verification (${esc(activeAdmin.username)})</h3>
-            <p class="tiny muted">Verify your admin email (Brevo / Resend) and mobile number (Twilio).</p>
+            <p class="tiny muted">Verify your admin email (Brevo / Resend) and mobile number (Brevo SMS / Twilio).</p>
             <div class="table-wrap">
               <table>
                 <tbody>
                   <tr>
                     <td><strong>Email:</strong> ${esc(activeAdmin.email || "—")}</td>
-                    <td>${activeAdmin.emailVerified ? '<span class="chip verified">Verified</span>' : '<button class="btn subtle" id="adm-ver-email">Send Email OTP</button>'}</td>
+                    <td>${activeAdmin.emailVerified ? '<span class="chip verified">Verified</span>' : '<button class="btn ghost-dark" id="adm-ver-email">Send Email OTP</button>'}</td>
                   </tr>
                   <tr>
                     <td><strong>Mobile:</strong> ${esc(activeAdmin.phone || "—")}</td>
-                    <td>${activeAdmin.phoneVerified ? '<span class="chip verified">Verified</span>' : '<button class="btn subtle" id="adm-ver-sms">Send SMS OTP</button>'}</td>
+                    <td>${activeAdmin.phoneVerified ? '<span class="chip verified">Verified</span>' : '<button class="btn ghost-dark" id="adm-ver-sms">Send SMS OTP</button>'}</td>
                   </tr>
                 </tbody>
               </table>
@@ -263,42 +675,47 @@
                 <input type="hidden" id="adm-otp-channel" />
                 <label>Enter 6-digit verification code</label>
                 <input id="adm-otp-code" type="text" maxlength="6" required />
-                <button type="submit" class="btn primary">Verify</button>
+                <button type="submit" class="btn dark">Verify</button>
               </form>
             </div>
           </div>
 
-          <div class="card">
-            <h3>All Admin Accounts (${listRes.admins.length})</h3>
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>Username</th><th>Email</th><th>Mobile</th><th>Last Login</th><th>Action</th></tr></thead>
-                <tbody>
-                  ${listRes.admins.map((a) => `<tr>
-                    <td><strong>${esc(a.username)}</strong> ${a.id === activeAdmin.id ? '<span class="chip">You</span>' : ""}</td>
-                    <td class="tiny">${esc(a.email || "—")} ${a.emailVerified ? "✅" : ""}</td>
-                    <td class="tiny">${esc(a.phone || "—")} ${a.phoneVerified ? "✅" : ""}</td>
-                    <td class="tiny muted">${esc(fmtDate(a.lastLoginAt))}</td>
-                    <td>${listRes.admins.length > 1 ? `<button class="btn danger" data-del-admin="${esc(a.id)}" data-uname="${esc(a.username)}">Remove</button>` : '<span class="tiny muted">Primary</span>'}</td>
-                  </tr>`).join("")}
-                </tbody>
-              </table>
+          <div class="split-2">
+            <div class="ice-card" style="margin-bottom:0">
+              <h3>All Admin Accounts (${listRes.admins.length})</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Username</th><th>Email</th><th>Mobile</th><th>Action</th></tr></thead>
+                  <tbody>
+                    ${listRes.admins
+                      .map(
+                        (a) => `<tr>
+                      <td><strong>${esc(a.username)}</strong> ${a.id === activeAdmin.id ? '<span class="chip dark-pill">You</span>' : ""}</td>
+                      <td class="tiny">${esc(a.email || "—")} ${a.emailVerified ? "✅" : ""}</td>
+                      <td class="tiny">${esc(a.phone || "—")} ${a.phoneVerified ? "✅" : ""}</td>
+                      <td>${listRes.admins.length > 1 ? `<button class="btn danger" data-del-admin="${esc(a.id)}" data-uname="${esc(a.username)}">Remove</button>` : '<span class="tiny muted">Primary</span>'}</td>
+                    </tr>`,
+                      )
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
 
-          <div class="card">
-            <h3>Add Another Admin Account</h3>
-            <form id="new-admin-form" style="max-width:420px">
-              <label>Username</label>
-              <input name="username" type="text" required placeholder="e.g., support_lead" />
-              <label>Email</label>
-              <input name="email" type="email" required placeholder="lead@domain.com" />
-              <label>Mobile (E.164 with country code)</label>
-              <input name="phone" type="text" required placeholder="+919876543210" />
-              <label>Strong Password</label>
-              <input name="password" type="password" required />
-              <button type="submit" class="btn primary">Continue to Confirmation</button>
-            </form>
+            <div class="ice-card" style="margin-bottom:0">
+              <h3>Add Another Admin Account</h3>
+              <form id="new-admin-form">
+                <label>Username</label>
+                <input name="username" type="text" required placeholder="e.g., support_lead" />
+                <label>Email</label>
+                <input name="email" type="email" required placeholder="lead@domain.com" />
+                <label>Mobile (E.164 with country code)</label>
+                <input name="phone" type="text" required placeholder="+919876543210" />
+                <label>Strong Password</label>
+                <input name="password" type="password" required />
+                <button type="submit" class="btn dark">Continue to Confirmation</button>
+              </form>
+            </div>
           </div>`;
 
         const triggerAdminOtp = async (channel) => {
@@ -314,7 +731,7 @@
                 ? `Verification code sent via ${channel}.`
                 : res.devCode
                   ? `Dev code (${channel}): ${res.devCode}`
-                  : `Sender not configured on server (${res.reason || "missing env"}).`,
+                  : `Sender status: ${res.reason || "missing provider credits/env"}.`,
             );
           } catch (err) {
             toast(err.message, true);
@@ -371,134 +788,85 @@
             });
           }),
         );
-      } else if (tab === "guides") {
-        const data = await api("/api/admin/guides");
-        const pendingCount = data.applications.filter((a) => a.status === "pending").length;
-        toggleBadge("badge-guides", pendingCount);
-        content.innerHTML = `
-          <div class="card">
-            <p class="tiny muted">Guides stay locked as <code>pending</code> until you inspect their degree/certification document and approve them here.</p>
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>Applicant</th><th>Specialty &amp; License</th><th>Document</th><th>Status</th><th>Actions</th></tr></thead>
-                <tbody>
-                  ${data.applications.map((a) => `<tr>
-                    <td><strong>${esc(a.fullName)}</strong><br><span class="tiny muted">${esc(a.email || a.phone || "")}</span></td>
-                    <td>${esc(a.specialty)}<br><span class="tiny muted">ID: ${esc(a.licenseNumber)}</span></td>
-                    <td><button class="btn subtle" data-view-doc="${esc(a.userId)}" data-doc-name="${esc(a.docName)}" data-doc-mime="${esc(a.docMime)}">Inspect ${esc(a.docName)}</button></td>
-                    <td><span class="chip ${esc(a.status)}">${esc(a.status)}</span>${a.adminNote ? `<br><span class="tiny muted">${esc(a.adminNote)}</span>` : ""}</td>
-                    <td class="btn-group">
-                      ${a.status !== "verified" ? `<button class="btn ok" data-approve="${esc(a.userId)}" data-name="${esc(a.fullName)}">Approve</button>` : ""}
-                      ${a.status !== "rejected" ? `<button class="btn danger" data-reject="${esc(a.userId)}" data-name="${esc(a.fullName)}">Reject</button>` : ""}
-                    </td>
-                  </tr>`).join("") || `<tr><td colspan="5" class="muted">No Guide applications yet.</td></tr>`}
-                </tbody>
-              </table>
-            </div>
-          </div>`;
-        content.querySelectorAll("[data-view-doc]").forEach((btn) =>
-          btn.addEventListener("click", () =>
-            void viewGuideDoc(btn.dataset.viewDoc, btn.dataset.docName, btn.dataset.docMime),
-          ),
-        );
-        content.querySelectorAll("[data-approve]").forEach((btn) =>
-          btn.addEventListener("click", () => {
-            openHeavyConfirm({
-              title: `Approve Guide: ${btn.dataset.name}`,
-              warning: "This unlocks creating Circles and posting Guidance, videos, and pictures for this account.",
-              execute: async (creds) => {
-                await api(`/api/admin/guides/${btn.dataset.approve}/review`, {
-                  method: "POST",
-                  body: { decision: "verified", ...creds },
-                });
-                toast("Guide approved and notified.");
-              },
-            });
-          }),
-        );
-        content.querySelectorAll("[data-reject]").forEach((btn) =>
-          btn.addEventListener("click", () => {
-            const note = prompt("Optional reason shown to the applicant:", "Please upload a clearer certification photo or valid registration number.");
-            if (note === null) return;
-            openHeavyConfirm({
-              title: `Reject Guide: ${btn.dataset.name}`,
-              warning: `Reject application with note: "${note}"`,
-              execute: async (creds) => {
-                await api(`/api/admin/guides/${btn.dataset.reject}/review`, {
-                  method: "POST",
-                  body: { decision: "rejected", note, ...creds },
-                });
-                toast("Application marked rejected.");
-              },
-            });
-          }),
-        );
       } else if (tab === "users") {
         await renderUsersTable("");
       } else if (tab === "chats") {
         const data = await api("/api/admin/chats");
         content.innerHTML = `
-          <div class="card">
+          <div class="ice-card">
             <div class="row-between">
               <h3>Bulk Clear Controls</h3>
               <div class="btn-group">
-                <button class="btn danger" data-clear="rooms">Clear All Rooms</button>
-                <button class="btn danger" data-clear="circles">Clear All Circles</button>
-                <button class="btn danger" data-clear="peers">Clear All Peer Chats</button>
-                <button class="btn danger" data-clear="all">Clear EVERY Chat</button>
+                <button class="btn danger" data-clear="rooms">Clear Rooms</button>
+                <button class="btn danger" data-clear="circles">Clear Circles</button>
+                <button class="btn danger" data-clear="peers">Clear Peer Chats</button>
+                <button class="btn danger" data-clear="all">Clear ALL Chats</button>
               </div>
             </div>
           </div>
 
-          <div class="card">
-            <h3>1-on-1 Peer Threads <span class="chip e2ee">🔒 End-to-end encrypted — metadata only</span></h3>
+          <div class="ice-card">
+            <h3>1-on-1 Peer Threads <span class="chip e2ee">🔒 E2EE — metadata only</span></h3>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Participants</th><th>Status</th><th>Messages (E2EE)</th><th>Action</th></tr></thead>
+                <thead><tr><th>Participants</th><th>Status</th><th>Messages</th><th>Action</th></tr></thead>
                 <tbody>
-                  ${data.peerThreads.map((t) => `<tr>
+                  ${data.peerThreads
+                    .map(
+                      (t) => `<tr>
                     <td>${esc(t.sender_name)} ↔ ${esc(t.recipient_name)}</td>
                     <td><span class="chip">${esc(t.status)}</span></td>
                     <td>${esc(t.message_count)} (${esc(t.encrypted_count)} encrypted)</td>
                     <td><button class="btn danger" data-clear="connection" data-id="${esc(t.id)}">Clear Thread</button></td>
-                  </tr>`).join("") || `<tr><td colspan="4" class="muted">No peer threads.</td></tr>`}
+                  </tr>`,
+                    )
+                    .join("") || `<tr><td colspan="4" class="muted">No peer threads.</td></tr>`}
                 </tbody>
               </table>
             </div>
           </div>
 
-          <div class="card">
-            <h3>Mood Rooms (${data.rooms.length})</h3>
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>Code</th><th>Room</th><th>Mood</th><th>Msgs</th><th>Action</th></tr></thead>
-                <tbody>
-                  ${data.rooms.map((r) => `<tr>
-                    <td><code>${esc(r.code)}</code></td>
-                    <td>${esc(r.name)} ${r.is_private ? '<span class="chip">Private</span>' : ""}</td>
-                    <td>${esc(r.mood)}</td>
-                    <td>${esc(r.message_count)}</td>
-                    <td><button class="btn danger" data-clear="room" data-id="${esc(r.id)}">Clear Msgs</button></td>
-                  </tr>`).join("") || `<tr><td colspan="5" class="muted">No active rooms.</td></tr>`}
-                </tbody>
-              </table>
+          <div class="split-2">
+            <div class="ice-card" style="margin-bottom:0">
+              <h3>Mood Rooms (${data.rooms.length})</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Code</th><th>Room</th><th>Msgs</th><th>Action</th></tr></thead>
+                  <tbody>
+                    ${data.rooms
+                      .map(
+                        (r) => `<tr>
+                      <td><code>${esc(r.code)}</code></td>
+                      <td>${esc(r.name)}</td>
+                      <td>${esc(r.message_count)}</td>
+                      <td><button class="btn danger" data-clear="room" data-id="${esc(r.id)}">Clear</button></td>
+                    </tr>`,
+                      )
+                      .join("") || `<tr><td colspan="4" class="muted">No active rooms.</td></tr>`}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
 
-          <div class="card">
-            <h3>Circles (${data.circles.length})</h3>
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>Title</th><th>Mood</th><th>Msgs</th><th>Action</th></tr></thead>
-                <tbody>
-                  ${data.circles.map((c) => `<tr>
-                    <td>${esc(c.title)}</td>
-                    <td>${esc(c.mood_tag)}</td>
-                    <td>${esc(c.message_count)}</td>
-                    <td><button class="btn danger" data-clear="circle" data-id="${esc(c.id)}">Clear Msgs</button></td>
-                  </tr>`).join("") || `<tr><td colspan="4" class="muted">No circles.</td></tr>`}
-                </tbody>
-              </table>
+            <div class="ice-card" style="margin-bottom:0">
+              <h3>Circles (${data.circles.length})</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Title</th><th>Mood</th><th>Msgs</th><th>Action</th></tr></thead>
+                  <tbody>
+                    ${data.circles
+                      .map(
+                        (c) => `<tr>
+                      <td>${esc(c.title)}</td>
+                      <td>${esc(c.mood_tag)}</td>
+                      <td>${esc(c.message_count)}</td>
+                      <td><button class="btn danger" data-clear="circle" data-id="${esc(c.id)}">Clear</button></td>
+                    </tr>`,
+                      )
+                      .join("") || `<tr><td colspan="4" class="muted">No circles.</td></tr>`}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>`;
         content.querySelectorAll("[data-clear]").forEach((btn) =>
@@ -528,7 +896,7 @@
           ? data.tickets
               .map(
                 (t) => `
-          <div class="card">
+          <div class="ice-card">
             <div class="row-between">
               <div>
                 <strong>${esc(t.subject)}</strong>
@@ -549,13 +917,13 @@
                   <option value="closed" ${t.status === "closed" ? "selected" : ""}>closed</option>
                   <option value="open" ${t.status === "open" ? "selected" : ""}>open</option>
                 </select>
-                <button type="submit" class="btn primary">Send Reply</button>
+                <button type="submit" class="btn dark-sm">Send Reply</button>
               </div>
             </form>
           </div>`,
               )
               .join("")
-          : `<div class="card muted">No support tickets submitted yet.</div>`;
+          : `<div class="ice-card muted">No support tickets submitted yet.</div>`;
         content.querySelectorAll("[data-ticket-form]").forEach((form) =>
           form.addEventListener("submit", async (e) => {
             e.preventDefault();
@@ -584,16 +952,18 @@
     const content = $("content");
     const data = await api(`/api/admin/users?q=${encodeURIComponent(query)}`);
     content.innerHTML = `
-      <div class="card">
+      <div class="ice-card">
         <div class="search-bar">
           <input id="user-search" type="text" placeholder="Search name, email, or phone…" value="${esc(query)}" />
-          <button id="user-search-btn" class="btn subtle">Search</button>
+          <button id="user-search-btn" class="btn dark-sm">Search</button>
         </div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>User</th><th>Contact</th><th>Role / Guide</th><th>Profile</th><th>Actions</th></tr></thead>
             <tbody>
-              ${data.users.map((u) => `<tr>
+              ${data.users
+                .map(
+                  (u) => `<tr>
                 <td><strong>${esc(u.name)}</strong><br><span class="tiny muted">${esc(u.id.slice(0, 8))}</span></td>
                 <td class="tiny">
                   ${u.email ? `${esc(u.email)} ${u.emailVerified ? "✅" : ""}` : "—"}<br>
@@ -602,10 +972,12 @@
                 <td><span class="chip">${esc(u.role)}</span>${u.verificationStatus !== "none" ? ` <span class="chip ${esc(u.verificationStatus)}">${esc(u.verificationStatus)}</span>` : ""}</td>
                 <td class="tiny muted">${esc(u.dob || "—")}<br>${esc(u.gender || "—")}</td>
                 <td class="btn-group">
-                  <button class="btn subtle" data-edit='${esc(JSON.stringify({ id: u.id, name: u.name, role: u.role, verificationStatus: u.verificationStatus, emailVerified: u.emailVerified, phoneVerified: u.phoneVerified }))}'>Edit</button>
+                  <button class="btn ghost-dark" data-edit='${esc(JSON.stringify({ id: u.id, name: u.name, role: u.role, verificationStatus: u.verificationStatus, emailVerified: u.emailVerified, phoneVerified: u.phoneVerified }))}'>Edit</button>
                   <button class="btn danger" data-del="${esc(u.id)}" data-name="${esc(u.name)}">Delete</button>
                 </td>
-              </tr>`).join("") || `<tr><td colspan="5" class="muted">No users found.</td></tr>`}
+              </tr>`,
+                )
+                .join("") || `<tr><td colspan="5" class="muted">No users found.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -650,13 +1022,13 @@
     const data = await api(`/api/admin/db/${table}`);
     const cols = data.rows.length ? Object.keys(data.rows[0]) : [];
     content.innerHTML = `
-      <div class="card">
+      <div class="ice-card">
         <div class="row-between">
           <div class="btn-group">
             ${data.availableTables
               .map(
                 (t) =>
-                  `<button class="btn ${t === table ? "primary" : "subtle"}" data-db-table="${esc(t)}">${esc(t)}</button>`,
+                  `<button class="btn ${t === table ? "dark-sm" : "ghost-dark"}" data-db-table="${esc(t)}">${esc(t)}</button>`,
               )
               .join("")}
           </div>
@@ -683,25 +1055,18 @@
     );
   }
 
-  function kpi(value, label) {
-    return `<div class="kpi"><div class="val">${esc(value)}</div><div class="lbl">${esc(label)}</div></div>`;
-  }
-
-  function toggleBadge(id, count) {
-    const el = $(id);
-    if (!el) return;
-    if (count > 0) {
-      el.textContent = String(count);
-      el.classList.remove("hidden");
-    } else {
-      el.classList.add("hidden");
-    }
-  }
-
-  document.querySelectorAll(".nav-btn").forEach((btn) => {
+  document.querySelectorAll(".nav-pill").forEach((btn) => {
     btn.addEventListener("click", () => void renderTab(btn.dataset.tab));
   });
   $("refresh-btn").addEventListener("click", () => void renderTab(currentTab));
+  $("export-csv-btn").addEventListener("click", exportSummaryCsv);
+  $("quick-search-btn").addEventListener("click", () => {
+    void renderTab("users").then(() => {
+      const inp = $("user-search");
+      if (inp) inp.focus();
+    });
+  });
+
   const doLogout = async () => {
     await api("/api/admin/logout", { method: "POST" }).catch(() => {});
     token = "";

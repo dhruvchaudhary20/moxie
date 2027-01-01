@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Crypto from "expo-crypto";
+import { useI18n } from "../i18n";
 import { useTheme } from "../theme";
 import { triggerHaptic } from "../services/haptics";
 import { Icon, MoxieMark, serif } from "../ui";
@@ -71,12 +72,17 @@ export async function setAppLockBiometrics(next: boolean) {
 
 export function AppLockGate({ children }: { children: React.ReactNode }) {
   const { palette } = useTheme();
+  const { t } = useI18n();
   const [ready, setReady] = useState(false);
   const [locked, setLocked] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [errMsg, setErrMsg] = useState("");
   const [bioAllowed, setBioAllowed] = useState(true);
   const [bioLabel, setBioLabel] = useState("Biometrics");
+  const pinRef = useRef("");
+  useEffect(() => {
+    pinRef.current = pinInput;
+  }, [pinInput]);
 
   const promptBiometrics = async () => {
     if (Platform.OS === "web") return;
@@ -130,7 +136,7 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const checkPin = async (code: string) => {
+  const checkPin = useCallback(async (code: string) => {
     const saved = await AsyncStorage.getItem(LOCK_PIN_HASH_KEY);
     if (!saved) {
       setLocked(false);
@@ -141,22 +147,56 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
       void triggerHaptic("success");
       setLocked(false);
       setPinInput("");
+      pinRef.current = "";
       setErrMsg("");
     } else {
       void triggerHaptic("error");
-      setErrMsg("Incorrect passcode.");
+      setErrMsg(t.incorrectPasscode);
       setPinInput("");
+      pinRef.current = "";
     }
-  };
+  }, [t.incorrectPasscode]);
+
+  // Web physical keyboard support (0-9, Backspace/Delete, Escape, Enter)
+  useEffect(() => {
+    if (Platform.OS !== "web" || !ready || !locked) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        const next = `${pinRef.current}${e.key}`.slice(0, 4);
+        pinRef.current = next;
+        setPinInput(next);
+        setErrMsg("");
+        if (next.length === 4) void checkPin(next);
+      } else if (e.key === "Backspace" || e.key === "Delete") {
+        e.preventDefault();
+        const next = pinRef.current.slice(0, -1);
+        pinRef.current = next;
+        setPinInput(next);
+        setErrMsg("");
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        pinRef.current = "";
+        setPinInput("");
+        setErrMsg("");
+      } else if (e.key === "Enter" && pinRef.current.length === 4) {
+        e.preventDefault();
+        void checkPin(pinRef.current);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [ready, locked, checkPin]);
 
   if (!ready || !locked) return <>{children}</>;
 
   return (
     <View style={[s.lockWrap, { backgroundColor: palette.canvas }]}>
       <MoxieMark size={74} />
-      <Text style={[s.title, { color: palette.ink }]}>Moxie is locked</Text>
+      <Text style={[s.title, { color: palette.ink }]}>{t.moxieLocked}</Text>
       <Text style={{ fontSize: 13, color: palette.muted }}>
-        Enter your 4-digit passcode
+        {t.enterPasscode}
       </Text>
 
       <View style={s.dotRow}>
@@ -222,7 +262,8 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
               key={k}
               onPress={() => {
                 void triggerHaptic("selection");
-                const next = `${pinInput}${k}`.slice(0, 4);
+                const next = `${pinRef.current}${k}`.slice(0, 4);
+                pinRef.current = next;
                 setPinInput(next);
                 setErrMsg("");
                 if (next.length === 4) void checkPin(next);

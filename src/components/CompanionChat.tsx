@@ -11,6 +11,7 @@ import {
 import type { Mood } from "../domain";
 import { api } from "../services/api";
 import { triggerHaptic } from "../services/haptics";
+import { useI18n } from "../i18n";
 import { useTheme } from "../theme";
 import { cardShadow, Icon, serif } from "../ui";
 import { TypingDots } from "./TypingDots";
@@ -70,6 +71,7 @@ export function CompanionChat({
   onOpenActivity?: (activityId: string) => void;
 }) {
   const { palette, isDark } = useTheme();
+  const { t } = useI18n();
   const [messages, setMessages] = useState<ChatEntry[]>([
     {
       id: "welcome",
@@ -181,7 +183,7 @@ export function CompanionChat({
             Moxie Companion
           </Text>
           <Text style={{ fontSize: 11.5, color: palette.muted }}>
-            Built-in wellness assistant · not a human therapist
+            {t.companionSub}
           </Text>
         </View>
         {messages.length > 1 && (
@@ -281,7 +283,7 @@ export function CompanionChat({
           );
         })}
 
-        {thinking && <TypingDots label="Thinking…" />}
+        {thinking && <TypingDots label={t.thinking} />}
       </ScrollView>
 
       {messages.length === 1 && !thinking && (
@@ -311,7 +313,7 @@ export function CompanionChat({
         <TextInput
           value={draft}
           onChangeText={setDraft}
-          placeholder="Tell Moxie Companion what's on your mind…"
+          placeholder={t.companionPlaceholder}
           placeholderTextColor={palette.muted}
           returnKeyType="send"
           onSubmitEditing={() => void sendMessage(draft)}
@@ -354,7 +356,7 @@ export function CompanionChat({
           lineHeight: 15,
         }}
       >
-        For crisis support in India call Tele-MANAS 14416 (24×7, free). Conversations are not saved to your public profile.
+        {t.companionDisclaimer}
       </Text>
     </View>
   );

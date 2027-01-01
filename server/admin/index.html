@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Moxie Admin Dashboard</title>
+    <title>Moxie Admin Console</title>
     <link rel="icon" type="image/png" href="/admin/logo.png" />
     <link rel="stylesheet" href="/admin/admin.css" />
   </head>
@@ -24,11 +24,11 @@
           <input id="admin-username" type="text" required placeholder="ADMIN_USER or your username" />
           <label for="admin-pass">Admin Password</label>
           <input id="admin-pass" type="password" required placeholder="••••••••••••" />
-          <button id="login-btn" type="submit" class="btn primary full">Sign in to Admin</button>
+          <button id="login-btn" type="submit" class="btn dark full">Sign in to Admin</button>
         </form>
         <p class="tiny muted">
           First-time login uses <code>ADMIN_USER</code> / <code>ADMIN_PASS</code>. You will immediately create
-          your real admin account (with email &amp; mobile verification), after which the default account is removed.
+          your personal admin account with email &amp; mobile verification, permanently retiring the default account.
         </p>
       </div>
     </div>
@@ -44,7 +44,7 @@
           </div>
         </div>
         <div class="banner warn">
-          For security, create your personal Admin account now. Once saved, the default
+          Create your personal Admin account now. Once saved, the default
           <strong>ADMIN_USER / ADMIN_PASS</strong> credentials are permanently removed.
         </div>
         <div id="setup-error" class="banner err hidden"></div>
@@ -57,45 +57,59 @@
           <input id="setup-phone" type="text" required placeholder="+919876543210" />
           <label for="setup-pass">Strong Password (8+ chars, upper, lower, number, symbol)</label>
           <input id="setup-pass" type="password" required placeholder="••••••••••••" />
-          <button id="setup-btn" type="submit" class="btn primary full">Create Admin &amp; Retire Default</button>
+          <button id="setup-btn" type="submit" class="btn dark full">Create Admin &amp; Retire Default</button>
         </form>
-        <button id="setup-logout" class="btn subtle full">Sign out</button>
+        <button id="setup-logout" class="btn glass full">Sign out</button>
       </div>
     </div>
 
-    <!-- Main Dashboard -->
-    <div id="app-view" class="app-shell hidden">
-      <aside class="sidebar">
-        <div class="brand-row">
-          <img src="/admin/logo.png" alt="Moxie" class="brand-logo sm" />
-          <div>
-            <h2>moxie<span>.</span></h2>
-            <p class="tiny muted" id="storage-label">Admin</p>
+    <!-- Main Dashboard (Framed Rounded Canvas + Floating Glass Top Nav) -->
+    <div id="app-view" class="frame-outer hidden">
+      <div class="frame-shell">
+        <header class="floating-topbar">
+          <div class="top-brand">
+            <img src="/admin/logo.png" alt="Moxie" class="brand-logo sm" />
+            <div class="brand-meta">
+              <span class="brand-title">Moxie Admin</span>
+              <span class="brand-sub" id="storage-label">TURSO</span>
+            </div>
           </div>
-        </div>
-        <nav class="nav">
-          <button data-tab="overview" class="nav-btn active">Overview</button>
-          <button data-tab="guides" class="nav-btn">Guide Approvals <span id="badge-guides" class="pill-count hidden">0</span></button>
-          <button data-tab="users" class="nav-btn">Accounts</button>
-          <button data-tab="chats" class="nav-btn">Chats &amp; Clear</button>
-          <button data-tab="tickets" class="nav-btn">Support Tickets <span id="badge-tickets" class="pill-count hidden">0</span></button>
-          <button data-tab="admins" class="nav-btn">Admins</button>
-          <button data-tab="db" class="nav-btn">Database</button>
-        </nav>
-        <div class="sidebar-footer">
-          <div id="admin-actor" class="tiny muted"></div>
-          <button id="logout-btn" class="btn subtle full">Sign out</button>
-        </div>
-      </aside>
 
-      <main class="main">
-        <header class="topbar">
-          <h1 id="page-title">Overview</h1>
-          <button id="refresh-btn" class="btn subtle">Refresh</button>
+          <nav class="pill-nav" aria-label="Admin sections">
+            <button data-tab="overview" class="nav-pill active">Overview</button>
+            <button data-tab="reports" class="nav-pill">Reports</button>
+            <button data-tab="guides" class="nav-pill">Moderation <span id="badge-guides" class="dot-badge hidden">0</span></button>
+            <button data-tab="users" class="nav-pill">Users</button>
+            <button data-tab="chats" class="nav-pill">Chats</button>
+            <button data-tab="tickets" class="nav-pill">Support <span id="badge-tickets" class="dot-badge hidden">0</span></button>
+            <button data-tab="admins" class="nav-pill">Admins</button>
+            <button data-tab="db" class="nav-pill">Database</button>
+          </nav>
+
+          <div class="top-actions">
+            <button id="quick-search-btn" class="icon-circle" title="Search users" aria-label="Search users">⌕</button>
+            <button id="refresh-btn" class="icon-circle light" title="Refresh data" aria-label="Refresh data">↻</button>
+            <div id="admin-avatar" class="avatar-circle" title="Admin account">AD</div>
+            <button id="logout-btn" class="btn glass-sm">Sign out</button>
+          </div>
         </header>
-        <div id="global-toast" class="toast hidden"></div>
-        <section id="content"></section>
-      </main>
+
+        <main class="frame-main">
+          <div class="hero-bar">
+            <div>
+              <h1 id="page-title">Overview</h1>
+              <p id="page-subtitle" class="hero-sub">Platform activity, Guide verification, and live system health</p>
+            </div>
+            <div id="hero-actions" class="hero-actions">
+              <button id="export-csv-btn" class="btn glass-sm">↓ Export Summary</button>
+              <button id="hero-primary-btn" class="btn dark-sm">Review Pending</button>
+            </div>
+          </div>
+
+          <div id="global-toast" class="toast hidden"></div>
+          <section id="content"></section>
+        </main>
+      </div>
     </div>
 
     <!-- Heavy Double-Confirmation + Re-Auth Modal -->
@@ -110,7 +124,7 @@
             <span>I understand this modifies live user/server data and is recorded permanently in the audit log.</span>
           </label>
           <div class="modal-actions">
-            <button type="button" class="btn subtle" id="confirm-cancel-1">Cancel</button>
+            <button type="button" class="btn ghost-dark" id="confirm-cancel-1">Cancel</button>
             <button type="button" class="btn danger" id="confirm-next" disabled>Continue to Final Verification</button>
           </div>
         </div>
@@ -124,7 +138,7 @@
           <input id="reauth-pass" type="password" required />
           <div id="confirm-error" class="banner err hidden"></div>
           <div class="modal-actions">
-            <button type="button" class="btn subtle" id="confirm-cancel-2">Cancel</button>
+            <button type="button" class="btn ghost-dark" id="confirm-cancel-2">Cancel</button>
             <button type="submit" class="btn danger" id="confirm-submit">Confirm &amp; Execute</button>
           </div>
         </form>
@@ -136,7 +150,7 @@
       <div class="modal wide">
         <div class="row-between">
           <h3 id="doc-title">Credential Document</h3>
-          <button type="button" class="btn subtle" id="doc-close">Close</button>
+          <button type="button" class="btn ghost-dark" id="doc-close">Close</button>
         </div>
         <div id="doc-body" class="doc-frame"></div>
       </div>
@@ -167,8 +181,8 @@
           <label class="check-row"><input type="checkbox" id="edit-email-ver" /><span>Email verified</span></label>
           <label class="check-row"><input type="checkbox" id="edit-phone-ver" /><span>Phone verified</span></label>
           <div class="modal-actions">
-            <button type="button" class="btn subtle" id="edit-cancel">Cancel</button>
-            <button type="submit" class="btn primary">Continue to Confirmation</button>
+            <button type="button" class="btn ghost-dark" id="edit-cancel">Cancel</button>
+            <button type="submit" class="btn dark">Continue to Confirmation</button>
           </div>
         </form>
       </div>

@@ -30,6 +30,7 @@ import { AvatarView } from "./components/AvatarView";
 import { pickCredentialDocument, type PickedFile } from "./components/MediaPickers";
 import { PrivacyPolicyModal } from "./components/PrivacyPolicyModal";
 import { SupportModal } from "./components/SupportModal";
+import { useI18n } from "./i18n";
 import { useTheme } from "./theme";
 import {
   AnimatedNotice,
@@ -112,6 +113,7 @@ export function AccountScreen({
   onOpenSettings?: () => void;
 }) {
   const { palette, isDark } = useTheme();
+  const { t } = useI18n();
   const { isWide } = useLayout();
 
   const [token, setToken] = useState<string | null>(null);
@@ -436,7 +438,7 @@ export function AccountScreen({
         </Pressable>
       </View>
       <Text style={{ fontSize: 11, color: palette.muted, textAlign: "center" }}>
-        Moxie v1.3.0 · Grounded everyday wellness
+        Moxie v1.4.0 · Grounded everyday wellness
       </Text>
     </View>
   );
@@ -576,20 +578,26 @@ export function AccountScreen({
                   <Pressable
                     onPress={() =>
                       void runAction("Sending…", async () => {
-                        const res = await api<{ delivered: boolean; devCode?: string }>("/api/me/verify/send", {
+                        const res = await api<{ delivered: boolean; reason?: string; devCode?: string }>("/api/me/verify/send", {
                           method: "POST",
                           token,
                           body: { channel: "sms" },
                         });
                         setVerifyChannel("sms");
                         setVerifyCode("");
-                        setNotice(
-                          res.delivered
-                            ? "Verification code sent via SMS."
-                            : res.devCode
-                              ? `SMS provider not configured (dev code: ${res.devCode}).`
-                              : "SMS sender is not configured on the server yet.",
-                        );
+                        if (res.delivered) {
+                          setNotice("Verification code sent via SMS.");
+                        } else if (res.devCode) {
+                          setNotice(`SMS provider not configured (dev code: ${res.devCode}).`);
+                        } else if (res.reason === "brevo_sms_no_credits") {
+                          setNotice("Brevo SMS has 0 SMS credits. Add SMS credits in Brevo (or configure Twilio / Firebase Phone Auth) to deliver real SMS OTPs.");
+                        } else if (res.reason === "brevo_sms_not_enabled") {
+                          setNotice("Brevo SMS API is not enabled on this API key/account yet. Enable Transactional SMS in Brevo (or configure Twilio).");
+                        } else if (res.reason && res.reason !== "sms_not_configured") {
+                          setNotice(`SMS delivery could not complete (${res.reason}). Check sender approval, credits, or DLT compliance.`);
+                        } else {
+                          setNotice("SMS sender is not configured on the server yet.");
+                        }
                       })
                     }
                   >
@@ -1384,9 +1392,9 @@ export function AccountScreen({
   return (
     <View style={{ gap: 18 }}>
       <View style={{ gap: 6 }}>
-        <Text style={[ui.eyebrow, { color: palette.terracotta }]}>ACCOUNT</Text>
+        <Text style={[ui.eyebrow, { color: palette.terracotta }]}>{t.account.toUpperCase()}</Text>
         <Text style={[s.heading, { color: palette.ink }]}>
-          Manage your account.
+          {t.manageAccount}
         </Text>
       </View>
 

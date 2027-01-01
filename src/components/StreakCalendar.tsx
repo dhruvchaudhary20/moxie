@@ -11,6 +11,7 @@ import {
 import Svg, { Defs, LinearGradient, Path, Stop } from "react-native-svg";
 import { localDateKey, moods, type CheckInEntry } from "../domain";
 import { MoodIconSvg } from "../artwork";
+import { useI18n } from "../i18n";
 import { useTheme } from "../theme";
 import { Icon, serif } from "../ui";
 
@@ -181,6 +182,7 @@ export function CompactStreakStrip({
   darkCard?: boolean;
 }) {
   const { palette } = useTheme();
+  const { t } = useI18n();
   const week = useMemo(() => currentSundayWeek(checkIns), [checkIns]);
   const textCol = darkCard ? palette.anchorText : palette.ink;
   const mutedCol = darkCard ? palette.anchorMuted : palette.muted;
@@ -192,8 +194,8 @@ export function CompactStreakStrip({
           <GlowingFireball active={streak > 0} size={26} />
           <Text style={[s.streakText, { color: textCol }]}>
             {streak > 0
-              ? `${streak} day streak!`
-              : "Start your streak"}
+              ? `${streak} ${t.dayStreakExcl}`
+              : t.startYourStreak}
           </Text>
         </View>
         <Pressable
@@ -229,7 +231,7 @@ export function CompactStreakStrip({
                   },
                 ]}
               >
-                {day.weekday}
+                {t.weekdays[i]}
               </Text>
               <View style={s.pillCellWrap}>
                 {day.active && (
@@ -316,6 +318,7 @@ export function StreakCalendarModal({
   streak: number;
 }) {
   const { palette, isDark } = useTheme();
+  const { t } = useI18n();
   const today = new Date();
   const todayKey = localDateKey(today);
   const [cursor, setCursor] = useState({
@@ -388,7 +391,7 @@ export function StreakCalendarModal({
           <View style={s.streakBanner}>
             <View style={{ flex: 1 }}>
               <Text style={s.bannerNum}>{streak}</Text>
-              <Text style={s.bannerSub}>day streak!</Text>
+              <Text style={s.bannerSub}>{t.dayStreakExcl}</Text>
             </View>
             <GlowingFireball active={streak > 0} size={58} />
             <Pressable
@@ -432,9 +435,9 @@ export function StreakCalendarModal({
           </View>
 
           <View style={s.weekRow}>
-            {WEEKDAYS_SUN.map((d) => (
+            {t.weekdays.map((d, idx) => (
               <Text
-                key={d}
+                key={`${d}-${idx}`}
                 style={[s.weekdayLabel, { flex: 1, textAlign: "center", color: palette.muted }]}
               >
                 {d}

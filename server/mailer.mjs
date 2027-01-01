@@ -67,6 +67,63 @@ export async function sendEmail({ to, subject, text, html, fetchImpl = fetch }) 
 }
 
 export async function sendSms({ to, body, fetchImpl = fetch }) {
+  // Primary: Brevo Transactional SMS API (uses existing BREVO_API_KEY; requires SMS credits & DLT/sender approval in some countries)
+  const brevoKey = process.env.BREVO_API_KEY;
+  if (brevoKey) {
+    const recipient = String(to || "").replace(/\D/g, "");
+    const senderRaw = String(process.env.BREVO_SMS_SENDER || "Moxie")
+      .replace(/[^a-zA-Z0-9]/g, "")
+      .slice(0, 11);
+    const sender = senderRaw || "Moxie";
+    if (recipient.length >= 8) {
+      try {
+        const res = await fetchImpl("https://api.brevo.com/v3/transactionalSMS/send", {
+          method: "POST",
+          signal: AbortSignal.timeout(10000),
+          headers: {
+            "api-key": brevoKey,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({
+            sender,
+            recipient,
+            content: body,
+            type: "transactional",
+            tag: "moxieOtp",
+          }),
+        });
+        if (res.ok) return { delivered: true, provider: "brevo_sms" };
+        const errData = await res.json().catch(() => ({}));
+        const code = String(errData?.code || "").toLowerCase();
+        const msg = String(errData?.message || "").toLowerCase();
+        if (code.includes("credit") || msg.includes("credit") || res.status === 402) {
+          return { delivered: false, reason: "brevo_sms_no_credits" };
+        }
+        if (res.status === 401 || res.status === 403) {
+          return { delivered: false, reason: "brevo_sms_not_enabled" };
+        }
+        // Only fall through to Twilio if configured; otherwise return Brevo's status
+        if (
+          !process.env.TWILIO_ACCOUNT_SID ||
+          !process.env.TWILIO_AUTH_TOKEN ||
+          !process.env.TWILIO_FROM_NUMBER
+        ) {
+          return { delivered: false, reason: `brevo_sms_${res.status}` };
+        }
+      } catch {
+        if (
+          !process.env.TWILIO_ACCOUNT_SID ||
+          !process.env.TWILIO_AUTH_TOKEN ||
+          !process.env.TWILIO_FROM_NUMBER
+        ) {
+          return { delivered: false, reason: "brevo_sms_network_error" };
+        }
+      }
+    }
+  }
+
+  // Fallback: Twilio SMS API
   const sid = process.env.TWILIO_ACCOUNT_SID;
   const token = process.env.TWILIO_AUTH_TOKEN;
   const from = process.env.TWILIO_FROM_NUMBER;

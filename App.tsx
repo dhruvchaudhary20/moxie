@@ -563,6 +563,26 @@ function Moxie() {
           : id === "Community"
             ? t.community
             : t.you;
+  const moodLabel = (id: Mood) =>
+    id === "happy"
+      ? t.moodHappy
+      : id === "calm"
+        ? t.moodCalm
+        : id === "low"
+          ? t.moodLow
+          : id === "tense"
+            ? t.moodTense
+            : t.moodRestless;
+  const catLabel = (c: Category | "All") =>
+    c === "All"
+      ? t.catAll
+      : c === "Move"
+        ? t.catMove
+        : c === "Unwind"
+          ? t.catUnwind
+          : c === "Create"
+            ? t.catCreate
+            : t.catConnect;
   const params = useLocalSearchParams<{
     tab?: string;
     view?: string;
@@ -771,7 +791,7 @@ function Moxie() {
                 onPress={() => openActivity(item)}
               >
                 <Text style={[s.tileStartLink, { color: palette.terracotta }]}>
-                  Open interactive ↗
+                  {t.openInteractive} ↗
                 </Text>
               </Pressable>
               <Pressable
@@ -906,7 +926,7 @@ function Moxie() {
                     moxie<Text style={{ color: palette.terracotta }}>.</Text>
                   </Text>
                   <Text style={[s.sideTagline, { color: palette.muted }]}>
-                    Daylight & night wellness
+                    {t.dailyWellness}
                   </Text>
                 </View>
               </Pressable>
@@ -940,7 +960,7 @@ function Moxie() {
             >
               <View style={s.rowBetween}>
                 <Text style={[s.sideWidgetEyebrow, { color: palette.terracotta }]}>
-                  YOUR RHYTHM
+                  {t.yourRhythm}
                 </Text>
                 <Icon
                   name={isDark ? "moon" : "sun"}
@@ -949,18 +969,17 @@ function Moxie() {
                 />
               </View>
               <Text style={[s.sideWidgetNum, { color: palette.ink }]}>
-                {streak > 0 ? `${streak}d streak` : "Start today"}
+                {streak > 0 ? `${streak}${t.dayStreakShort}` : t.startToday}
               </Text>
               <Text style={[s.meta, { color: palette.muted }]}>
-                {preferences.completed}{" "}
-                {preferences.completed === 1 ? "moment" : "moments"} completed
+                {preferences.completed} {t.momentsDone}
               </Text>
             </View>
 
             <View style={s.sidePrivacy}>
               <PulseDot color={palette.accent} size={7} />
               <Text style={[s.sidePrivacyText, { color: palette.muted }]}>
-                On-device ML · Private
+                {t.onDevicePrivate}
               </Text>
             </View>
           </View>
@@ -1007,14 +1026,14 @@ function Moxie() {
               {screen !== "main" && (
                 <Text style={[s.headerLabel, { color: palette.muted }]}>
                   {screen === "camera"
-                    ? "EXPRESSION CHECK"
+                    ? t.expressionCheck
                     : screen === "confirm"
-                      ? "YOUR CHECK-IN"
+                      ? t.yourCheckIn
                       : screen === "settings"
                         ? t.settings.toUpperCase()
                         : screen === "account"
-                          ? "ACCOUNT & DATA"
-                          : "ACTIVE SESSION"}
+                          ? t.accountData
+                          : t.activeSession}
                 </Text>
               )}
               <ThemeToggle compact />
@@ -1250,7 +1269,7 @@ function Moxie() {
                         <MusicSuggestions mood={selection} />
                         <Button
                           secondary
-                          title="Explore Community"
+                          title={t.exploreCommunity}
                           icon="users"
                           onPress={() => setTab("Community")}
                         />
@@ -1369,7 +1388,7 @@ function Moxie() {
                 <View style={[s.greetingRow, isWide && s.greetingRowWide]}>
                   <View style={{ gap: 6, flex: 1 }}>
                     <Text style={[s.eyebrow, { color: palette.terracotta }]}>
-                      {isDark ? "EVENING UNWIND" : "DAILY SANCTUARY"}
+                      {isDark ? t.eveningUnwind : t.dailySanctuary}
                     </Text>
                     <Text
                       style={[
@@ -1378,8 +1397,8 @@ function Moxie() {
                         isDesktop && { fontSize: 44, lineHeight: 50 },
                       ]}
                     >
-                      Steady steps.{" "}
-                      {isWide ? "A little more " : "\nA little more "}
+                      {t.steadySteps}{" "}
+                      {isWide ? `${t.aLittleMore} ` : `\n${t.aLittleMore} `}
                       <Text
                         style={{
                           color: palette.terracotta,
@@ -1390,7 +1409,7 @@ function Moxie() {
                       </Text>
                     </Text>
                     <Text style={[s.body, { color: palette.muted }]}>
-                      Meet yourself where you are today.
+                      {t.meetYourself}
                     </Text>
                   </View>
                   {isWide && (
@@ -1398,7 +1417,7 @@ function Moxie() {
                       compact
                       subtle
                       icon="compass"
-                      title="Browse all 8 activities"
+                      title={t.browseAll8}
                       onPress={() => setTab("Discover")}
                     />
                   )}
@@ -1437,7 +1456,7 @@ function Moxie() {
                           size={7}
                         />
                         <Text style={[s.pillText, { color: palette.ink }]}>
-                          {isDark ? "CANDLELIT CHECK-IN" : "DAILY CHECK-IN"}
+                          {isDark ? t.candlelitCheckIn : t.dailyCheckIn}
                         </Text>
                       </View>
                       {streak > 0 && (
@@ -1478,9 +1497,7 @@ function Moxie() {
                             },
                           ]}
                         >
-                          {mood
-                            ? "Thanks for checking in."
-                            : "How’s your inner weather?"}
+                          {mood ? t.thanksCheckIn : t.innerWeather}
                         </Text>
                         <Text
                           style={[
@@ -1494,8 +1511,8 @@ function Moxie() {
                           ]}
                         >
                           {selectedMood
-                            ? `Feeling ${selectedMood.label.toLowerCase()}? ${selectedMood.description}`
-                            : "Start with a private on-device scan or tap a mood to explore guided, active resets."}
+                            ? `${moodLabel(selectedMood.id)} — ${selectedMood.description}`
+                            : t.startPrivateScan}
                         </Text>
                         <View
                           style={[
@@ -1535,7 +1552,7 @@ function Moxie() {
                     <View style={s.privateNote}>
                       <Icon name="shield" size={12} color={palette.muted} />
                       <Text style={[s.privateText, { color: palette.muted }]}>
-                        On-device expression model · Zero uploads
+                        {t.zeroUploads}
                       </Text>
                     </View>
                   </View>
@@ -1551,10 +1568,10 @@ function Moxie() {
                       ]}
                     >
                       <Text style={[s.eyebrow, { color: palette.slate }]}>
-                        QUICK MOOD PULSE
+                        {t.quickMoodPulse}
                       </Text>
                       <Text style={[s.cardHeading, { color: palette.ink }]}>
-                        Tap where you are
+                        {t.tapWhereYouAre}
                       </Text>
                       <View style={s.pulseWrap}>
                         {moods.map((item) => {
@@ -1583,7 +1600,7 @@ function Moxie() {
                               <Text
                                 style={[s.pulseLabel, { color: palette.ink }]}
                               >
-                                {item.label}
+                                {moodLabel(item.id)}
                               </Text>
                             </Pressable>
                           );
@@ -1603,7 +1620,7 @@ function Moxie() {
                       <Text
                         style={[s.darkEyebrow, { color: palette.amber }]}
                       >
-                        WEEKLY RHYTHM
+                        {t.weeklyRhythm}
                       </Text>
                       <CompactStreakStrip
                         checkIns={preferences.checkIns}
@@ -1620,12 +1637,12 @@ function Moxie() {
                   <View style={s.rowBetween}>
                     <View style={{ gap: 2, flex: 1 }}>
                       <Text style={[s.eyebrow, { color: palette.accent }]}>
-                        ACTIVELY MONITORED RESETS
+                        {t.activeResets}
                       </Text>
                       <Text style={[s.sectionTitle, { color: palette.ink }]}>
                         {selectedMood
-                          ? `For ${selectedMood.label.toLowerCase()} moments`
-                          : "Small things, steady feelings"}
+                          ? `${moodLabel(selectedMood.id)}`
+                          : t.smallThings}
                       </Text>
                     </View>
                     <Pressable
@@ -1634,7 +1651,7 @@ function Moxie() {
                       style={s.textLink}
                     >
                       <Text style={[s.seeAll, { color: palette.terracotta }]}>
-                        See all ↗
+                        {t.seeAll} ↗
                       </Text>
                     </Pressable>
                   </View>
@@ -1672,16 +1689,15 @@ function Moxie() {
                           <Text
                             style={[s.sectionTitle, { color: palette.ink }]}
                           >
-                            Find your soundtrack.
+                            {t.findSoundtrack}
                           </Text>
                           <Text style={[s.body, { color: palette.muted }]}>
-                            Choose how you feel to explore curated Spotify
-                            directions and optional live tracks.
+                            {t.chooseMoodMusicDesc}
                           </Text>
                           <View style={{ alignSelf: "flex-start" }}>
                             <Button
                               secondary
-                              title="Choose a mood for music"
+                              title={t.chooseMoodMusicBtn}
                               onPress={() => choose()}
                             />
                           </View>
@@ -1704,15 +1720,13 @@ function Moxie() {
                       <AmbientOrbs compact />
                       <View style={{ gap: 12 }}>
                         <View style={s.spotPill}>
-                          <Text style={s.spotPillText}>MOXIE COMMUNITY</Text>
+                          <Text style={s.spotPillText}>{t.moxieCommunity}</Text>
                         </View>
                         <Text style={s.spotTitle}>
-                          Circles, rooms & real company.
+                          {t.communitySpotTitle}
                         </Text>
                         <Text style={s.spotBody}>
-                          Read reusable Guidance Cards from verified Guides,
-                          auto-match into a mood room, or chat 1-on-1 with a
-                          friend.
+                          {t.communitySpotBody}
                         </Text>
                         <View style={s.spotTags}>
                           {[
@@ -1730,7 +1744,7 @@ function Moxie() {
                         <Button
                           cream
                           icon="users"
-                          title="Explore Community"
+                          title={t.exploreCommunity}
                           onPress={() => setTab("Community")}
                         />
                       </View>
@@ -1756,7 +1770,7 @@ function Moxie() {
                   <AmbientOrbs compact />
                   <View style={{ gap: 6, flex: 1 }}>
                     <Text style={[s.eyebrow, { color: palette.terracotta }]}>
-                      8 ACTIVE INTERACTIVE EXPERIENCES
+                      {t.eightExperiences}
                     </Text>
                     <Text
                       style={[
@@ -1765,20 +1779,18 @@ function Moxie() {
                         isDesktop && { fontSize: 40, lineHeight: 46 },
                       ]}
                     >
-                      Find your next{" "}
+                      {t.findNextReset}{" "}
                       <Text
                         style={{
                           color: palette.terracotta,
                           fontStyle: "italic",
                         }}
                       >
-                        small reset.
+                        reset.
                       </Text>
                     </Text>
                     <Text style={[s.body, { color: palette.muted }]}>
-                      Walk tracker, touch-synced breathing, doodle canvas,
-                      active music listening, motion stretches, hello notes,
-                      grounding log, and 25-word journal.
+                      {t.discoverDesc}
                     </Text>
                   </View>
                 </View>
@@ -1817,7 +1829,7 @@ function Moxie() {
                             fontSize: 13,
                           }}
                         >
-                          {item}
+                          {catLabel(item)}
                         </Text>
                       </Pressable>
                     );
@@ -1842,7 +1854,7 @@ function Moxie() {
               <FadeSlideIn gap={20}>
                 <View style={{ gap: 6 }}>
                   <Text style={[s.eyebrow, { color: palette.plum }]}>
-                    KEEP THE GOOD ONES CLOSE
+                    {t.keepGoodClose}
                   </Text>
                   <Text
                     style={[
@@ -1851,10 +1863,10 @@ function Moxie() {
                       isDesktop && { fontSize: 40, lineHeight: 46 },
                     ]}
                   >
-                    Your collection.
+                    {t.yourCollection}
                   </Text>
                   <Text style={[s.body, { color: palette.muted }]}>
-                    Saved activities, ready whenever you need them.
+                    {t.savedSub}
                   </Text>
                 </View>
                 {preferences.saved.length ? (
@@ -1888,7 +1900,7 @@ function Moxie() {
                         { color: palette.ink, textAlign: "center" },
                       ]}
                     >
-                      Nothing saved yet.
+                      {t.nothingSaved}
                     </Text>
                     <Text
                       style={[
@@ -1900,12 +1912,11 @@ function Moxie() {
                         },
                       ]}
                     >
-                      Tap the bookmark beside any activity to keep your favorite
-                      resets right here.
+                      {t.nothingSavedDesc}
                     </Text>
                     <Button
                       secondary
-                      title="Explore activities"
+                      title={t.exploreActivities}
                       onPress={() => setTab("Discover")}
                     />
                   </View>
@@ -1938,7 +1949,7 @@ function Moxie() {
                 <View style={s.youHeaderRow}>
                   <View style={{ gap: 6, flexShrink: 1 }}>
                     <Text style={[s.eyebrow, { color: palette.amber }]}>
-                      YOUR SPACE
+                      {t.yourSpace}
                     </Text>
                     <Text
                       style={[
@@ -2044,9 +2055,7 @@ function Moxie() {
                       </View>
                       {journalEntries.length === 0 && recentLogs.length === 0 ? (
                         <Text style={[s.body, { color: palette.muted }]}>
-                          Complete any active check-in (walk, doodle, grounding
-                          log, or 25-word journal) to see your private on-device
-                          history here.
+                          {t.localLogsEmpty}
                         </Text>
                       ) : (
                         <View style={{ gap: 10 }}>
@@ -2160,8 +2169,7 @@ function Moxie() {
                         </View>
                       </View>
                       <Text style={[s.body, { color: palette.muted }]}>
-                        Moxie offers everyday self-care, not crisis support. If
-                        things feel heavy, reaching out to a person can help.
+                        {t.needSomeoneBody}
                       </Text>
                       {supportResources.map((res) => (
                         <View
@@ -2174,10 +2182,18 @@ function Moxie() {
                           <Text
                             style={[s.activityTitle, { color: palette.ink }]}
                           >
-                            {res.title}
+                            {res.id === "telemanas"
+                              ? t.helplineTitle
+                              : res.id === "campus"
+                                ? t.campusTitle
+                                : res.title}
                           </Text>
                           <Text style={[s.meta, { color: palette.muted }]}>
-                            {res.detail}
+                            {res.id === "telemanas"
+                              ? t.helplineDetail
+                              : res.id === "campus"
+                                ? t.campusDetail
+                                : res.detail}
                           </Text>
                           {res.url && (
                             <View style={{ flexDirection: "row", gap: 14 }}>
@@ -2191,7 +2207,7 @@ function Moxie() {
                                     { color: palette.terracotta },
                                   ]}
                                 >
-                                  Call 14416 ↗
+                                  {t.callHelpline} ↗
                                 </Text>
                               </Pressable>
                               {res.webUrl && (
@@ -2207,7 +2223,7 @@ function Moxie() {
                                       { color: palette.slate },
                                     ]}
                                   >
-                                    Tele-MANAS web ↗
+                                    {t.teleManasWeb} ↗
                                   </Text>
                                 </Pressable>
                               )}
@@ -2237,7 +2253,7 @@ function Moxie() {
                       <Button
                         secondary
                         icon="settings"
-                        title="Open Settings & Privacy"
+                        title={t.openSettingsPrivacy}
                         onPress={() => setScreen("settings")}
                       />
                     </View>

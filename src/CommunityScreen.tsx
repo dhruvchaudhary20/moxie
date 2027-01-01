@@ -534,7 +534,7 @@ export function CommunityScreen({
       <View style={s.headerBanner}>
         <AmbientOrbs compact />
         <Text style={[ui.eyebrow, { color: palette.terracotta }]}>
-          MOXIE COMMUNITY
+          {t.moxieCommunity}
         </Text>
         <Text
           style={[
@@ -543,11 +543,10 @@ export function CommunityScreen({
             isWide && { fontSize: 32, lineHeight: 38 },
           ]}
         >
-          Grounded company, at your pace.
+          {t.groundedCompany}
         </Text>
         <Text style={[ui.body, { color: palette.muted, maxWidth: 560 }]}>
-          Join verified Guide Circles, search shared FAQs, drop into mood rooms,
-          or connect 1-on-1.
+          {t.communityDesc}
         </Text>
       </View>
 
@@ -560,10 +559,9 @@ export function CommunityScreen({
       {!loading && !token && (
         <View style={[isWide && s.authSplit, { gap: 16 }]}>
           <View style={[s.card, { flex: 1 }]}>
-            <Text style={s.heading}>Sign in to join Community</Text>
+            <Text style={s.heading}>{t.signInJoinTitle}</Text>
             <Text style={[ui.body, { color: palette.muted }]}>
-              Create an account with email or mobile number (with country flag
-              codes), verify your identity, or apply to become a verified Guide.
+              {t.signInJoinBody}
             </Text>
             <View style={{ gap: 8 }}>
               {[
@@ -581,7 +579,7 @@ export function CommunityScreen({
               ))}
             </View>
             <Button
-              title={apiBase ? "Sign in or Create Account" : "Community offline"}
+              title={apiBase ? t.signInCreateBtn : "Community offline"}
               icon="user"
               disabled={!apiBase}
               onPress={() => onOpenAccount?.()}
@@ -600,7 +598,7 @@ export function CommunityScreen({
               size={42}
             />
             <View style={{ flex: 1, gap: 4 }}>
-              <Text style={s.heading}>Hello, {profile.name}</Text>
+              <Text style={s.heading}>{t.helloPrefix}, {profile.name}</Text>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 {profile.isVerifiedGuide ? (
                   <GuideBadge specialty={profile.specialty} />
@@ -753,8 +751,8 @@ export function CommunityScreen({
               <View style={s.segments}>
                 {(
                   [
-                    { id: "browse", label: "Browse Circles" },
-                    { id: "faq", label: "FAQ & Search" },
+                    { id: "browse", label: t.browseCircles },
+                    { id: "faq", label: t.faqSearch },
                   ] as const
                 ).map((sub) => {
                   const active = circleSubTab === sub.id;
@@ -803,7 +801,7 @@ export function CommunityScreen({
                                 active && { color: activeFg },
                               ]}
                             >
-                              {value === "all" ? "All moods" : moodLabel(value)}
+                              {value === "all" ? t.allMoods : moodLabel(value)}
                             </Text>
                           </Pressable>
                         );

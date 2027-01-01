@@ -915,7 +915,7 @@ export function createApi({
       const path = url.pathname;
 
       if (path === "/api/health" && req.method === "GET")
-        return send(200, { ok: true, app: "moxie", version: "1.3.0", storage: db.kind });
+        return send(200, { ok: true, app: "moxie", version: "1.4.0", storage: db.kind });
 
       await ready;
 
@@ -1585,7 +1585,21 @@ export function createApi({
           ? data.history.slice(-10).filter((h) => h && typeof h.text === "string")
           : [];
         const mood = typeof data.mood === "string" && Object.hasOwn(musicByMood, data.mood) ? data.mood : null;
-        return send(200, await generateCompanionReply({ message: msg, history, mood }));
+        return send(
+          200,
+          await generateCompanionReply({
+            message: msg,
+            history,
+            mood,
+            user: {
+              id: user.id,
+              name: user.name,
+              role: user.role,
+              specialty: user.specialty,
+              isVerifiedGuide: Boolean(user.is_verified_guide),
+            },
+          }),
+        );
       }
 
       // --- Ephemeral Chat Typing Indicators ---

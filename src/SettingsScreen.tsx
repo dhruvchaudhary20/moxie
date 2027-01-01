@@ -295,7 +295,7 @@ export function SettingsScreen({
               numberOfLines={1}
               style={{ fontFamily: serif, fontSize: 18, fontWeight: "700", color: palette.ink }}
             >
-              {user ? user.name : "Sign in or create account"}
+              {user ? user.name : t.signInCreateShort}
             </Text>
             <Text
               numberOfLines={1}
@@ -303,7 +303,7 @@ export function SettingsScreen({
             >
               {user
                 ? user.email || user.phone || "Profile, verification & Guide status"
-                : "Sync Circles, Rooms, Inbox & encrypted peer chats"}
+                : t.syncDesc}
             </Text>
           </View>
           <Icon name="chevron-right" size={19} color={palette.muted} />
@@ -313,7 +313,7 @@ export function SettingsScreen({
       {/* Appearance & Language */}
       <View style={cardStyle}>
         <Text style={[s.sectionLabel, { color: palette.muted }]}>
-          PREFERENCES
+          {t.preferences}
         </Text>
         <SettingRow
           icon={isDark ? "moon" : "sun"}
@@ -351,16 +351,12 @@ export function SettingsScreen({
       {/* Notifications & Haptics */}
       <View style={cardStyle}>
         <Text style={[s.sectionLabel, { color: palette.muted }]}>
-          EXPERIENCE
+          {t.experience}
         </Text>
         <SettingRow
           icon={silent ? "bell-off" : "bell"}
           title={t.notifications}
-          subtitle={
-            silent
-              ? "Silenced across app & community"
-              : "Active for Circle joins, Rooms & replies"
-          }
+          subtitle={silent ? t.alertsOffDesc : t.alertsOnDesc}
           iconBg={palette.sageMist}
           iconColor={palette.accent}
           right={
@@ -378,10 +374,10 @@ export function SettingsScreen({
           title={t.haptics}
           subtitle={
             Platform.OS === "web"
-              ? "Available on mobile app"
+              ? t.mobileOnly
               : haptics
-                ? "Gentle touch feedback enabled"
-                : "Vibration & touch feedback off"
+                ? t.hapticsOnDesc
+                : t.hapticsOffDesc
           }
           iconBg={palette.plumSoft}
           iconColor={palette.plum}
@@ -404,12 +400,8 @@ export function SettingsScreen({
         </Text>
         <SettingRow
           icon="lock"
-          title="App Lock (4-digit passcode)"
-          subtitle={
-            lock.enabled
-              ? "Locks on cold start & background resume"
-              : "Require passcode when opening Moxie"
-          }
+          title={t.appLockTitle}
+          subtitle={lock.enabled ? t.appLockOnDesc : t.appLockOffDesc}
           iconBg={palette.terracottaSoft}
           iconColor={palette.terracotta}
           right={
@@ -426,7 +418,7 @@ export function SettingsScreen({
             <View style={[s.divider, { backgroundColor: palette.border }]} />
             <SettingRow
               icon="key"
-              title="Change 4-digit passcode"
+              title={t.changePin}
               subtitle="Update your local App Lock PIN"
               iconBg={palette.card}
               iconColor={palette.ink}
@@ -465,12 +457,12 @@ export function SettingsScreen({
       {/* Privacy, Support & About */}
       <View style={cardStyle}>
         <Text style={[s.sectionLabel, { color: palette.muted }]}>
-          SUPPORT &amp; LEGAL
+          {t.supportLegal}
         </Text>
         <SettingRow
           icon="file-text"
           title={t.privacy}
-          subtitle="On-device ML, local data reset & account policy"
+          subtitle={t.privacyDesc}
           iconBg={palette.sageMist}
           iconColor={palette.accent}
           onPress={() => setPrivacyOpen(true)}
@@ -479,7 +471,7 @@ export function SettingsScreen({
         <SettingRow
           icon="help-circle"
           title={t.support}
-          subtitle="Contact support or check your ticket replies"
+          subtitle={t.supportDesc}
           iconBg={palette.slateSoft}
           iconColor={palette.slate}
           onPress={() => setSupportOpen(true)}
@@ -488,7 +480,7 @@ export function SettingsScreen({
         <SettingRow
           icon="info"
           title={t.about}
-          subtitle="Moxie v1.3.0 · Self-care, Circles & E2EE peer chat"
+          subtitle={t.aboutDesc}
           iconBg={palette.card}
           iconColor={palette.ink}
           onPress={() => {
