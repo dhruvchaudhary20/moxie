@@ -1,5 +1,6 @@
 import React from "react";
 import { Image, Text, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Circle, Path } from "react-native-svg";
 import { useTheme } from "../theme";
 
@@ -12,6 +13,33 @@ export const AVATAR_PRESETS = [
   { id: "preset:plum", label: "Dusk", bg: "#E7DCE6", fg: "#72526B" },
 ] as const;
 
+// Harmonious close-analogous gradients (subtle shift within one hue family)
+// paired with balanced high-contrast foreground text colors.
+const INITIAL_GRADIENTS: readonly {
+  colors: readonly [string, string];
+  fg: string;
+}[] = [
+  { colors: ["#1E263B", "#303D59"], fg: "#DCE3EF" },
+  { colors: ["#4A3528", "#624837"], fg: "#F8EBCE" },
+  { colors: ["#5E6E3F", "#768752"], fg: "#FBF7E4" },
+  { colors: ["#9E4E3B", "#B9644E"], fg: "#FFF4E8" },
+  { colors: ["#3C566C", "#526F88"], fg: "#EDF4FA" },
+  { colors: ["#5E4158", "#77556F"], fg: "#F8ECF5" },
+  { colors: ["#E6D3A2", "#F1E1B8"], fg: "#4A3420" },
+  { colors: ["#CBD7E5", "#DEE7F2"], fg: "#1E2D42" },
+  { colors: ["#DDD0BA", "#EAE0CD"], fg: "#3F2F21" },
+  { colors: ["#C5D6C0", "#D7E5D3"], fg: "#283B25" },
+];
+
+function pickAvatarPalette(name: string) {
+  let hash = 0;
+  const src = (name || "M").trim().toLowerCase();
+  for (let i = 0; i < src.length; i++) {
+    hash = (hash * 31 + src.charCodeAt(i)) >>> 0;
+  }
+  return INITIAL_GRADIENTS[hash % INITIAL_GRADIENTS.length];
+}
+
 export function AvatarView({
   name,
   avatarUrl,
@@ -21,13 +49,8 @@ export function AvatarView({
   avatarUrl?: string | null;
   size?: number;
 }) {
-  const { palette, isDark } = useTheme();
-  const initials = (name || "M")
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? "")
-    .join("");
+  const { palette } = useTheme();
+  const initial = ((name || "M").trim()[0] || "M").toUpperCase();
 
   if (
     avatarUrl &&
@@ -116,26 +139,29 @@ export function AvatarView({
     );
   }
 
+  const grad = pickAvatarPalette(name);
   return (
-    <View
+    <LinearGradient
+      colors={[grad.colors[0], grad.colors[1]]}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
       style={{
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: palette.accent,
         alignItems: "center",
         justifyContent: "center",
       }}
     >
       <Text
         style={{
-          fontSize: Math.max(11, Math.round(size * 0.36)),
+          fontSize: Math.max(12, Math.round(size * 0.44)),
           fontWeight: "700",
-          color: isDark ? "#14110E" : "#FFFBF0",
+          color: grad.fg,
         }}
       >
-        {initials || "M"}
+        {initial}
       </Text>
-    </View>
+    </LinearGradient>
   );
 }

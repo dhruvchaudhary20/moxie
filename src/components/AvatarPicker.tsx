@@ -81,14 +81,14 @@ export function AvatarPicker({
               { backgroundColor: palette.surface, borderColor: palette.border },
             ]}
           >
-            <Icon name="crop" size={14} color={palette.ink} />
+            <Icon name="upload" size={14} color={palette.ink} />
             <Text style={{ fontSize: 12.5, fontWeight: "700", color: palette.ink }}>
-              Upload &amp; crop 1:1 photo
+              Upload image
             </Text>
           </Pressable>
           <Pressable onPress={() => onChange(null)}>
             <Text style={{ fontSize: 11.5, fontWeight: "600", color: palette.muted }}>
-              Use default initials ({name.trim().slice(0, 2).toUpperCase() || "M"})
+              Use default
             </Text>
           </Pressable>
         </View>

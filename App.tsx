@@ -983,30 +983,36 @@ function Moxie() {
                     : "Manage account and data"
                 }
                 style={[
-                  s.avatar,
-                  isWide && currentUser ? s.avatarWide : undefined,
+                  isWide && currentUser ? s.avatarWide : s.avatar,
                   {
                     backgroundColor: currentUser
-                      ? palette.accent
+                      ? isWide
+                        ? palette.surface
+                        : "transparent"
                       : palette.card,
-                    borderColor: currentUser ? palette.accent : palette.border,
+                    borderColor: currentUser
+                      ? isWide
+                        ? palette.border
+                        : "transparent"
+                      : palette.border,
                   },
                 ]}
                 onPress={() => setScreen("account")}
               >
                 {currentUser ? (
                   isWide ? (
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                       <AvatarView
                         name={currentUser.name}
                         avatarUrl={currentUser.avatarUrl}
                         size={26}
                       />
                       <Text
+                        numberOfLines={1}
                         style={{
-                          fontSize: 12,
+                          fontSize: 13,
                           fontWeight: "700",
-                          color: isDark ? "#14110E" : "#FFFBF0",
+                          color: palette.ink,
                         }}
                       >
                         {currentUser.name.split(" ")[0]}
@@ -2604,8 +2610,14 @@ const s = StyleSheet.create({
     borderWidth: 1,
   },
   avatarWide: {
-    width: undefined,
-    paddingHorizontal: 14,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    paddingLeft: 6,
+    paddingRight: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   youHeaderRow: {
     flexDirection: "row",

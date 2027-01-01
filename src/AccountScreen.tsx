@@ -1225,19 +1225,28 @@ export function AccountScreen({
                 onPress={() =>
                   void runAction("Updating…", async () => {
                     const idVal = contactMode === "email" ? email.trim() : fullPhone;
-                    await api("/api/auth/reset-password", {
-                      method: "POST",
-                      body: {
-                        identifier: idVal,
-                        code: resetCode.trim(),
-                        newPassword,
-                      },
-                    });
-                    setAuthMode("login");
-                    setResetSent(false);
-                    setResetCode("");
-                    setNewPassword("");
-                    setNotice("Password updated! Sign in with your new password.");
+                    try {
+                      await api("/api/auth/reset-password", {
+                        method: "POST",
+                        body: {
+                          identifier: idVal,
+                          code: resetCode.trim(),
+                          newPassword,
+                        },
+                      });
+                      setOtpStatus("success");
+                      setTimeout(() => {
+                        setAuthMode("login");
+                        setResetSent(false);
+                        setResetCode("");
+                        setNewPassword("");
+                        setOtpStatus("idle");
+                        setNotice("Password updated! Sign in with your new password.");
+                      }, 750);
+                    } catch (err) {
+                      setOtpStatus("error");
+                      throw err;
+                    }
                   })
                 }
               />
