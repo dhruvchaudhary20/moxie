@@ -39,9 +39,11 @@ if "%ANDROID_HOME%"=="" (
 echo Using ANDROID_HOME=%ANDROID_HOME%
 echo.
 
-set /p "API_URL=Enter your permanent HTTPS backend URL (or press Enter for offline-only APK): "
+set "DEFAULT_API_URL=https://moxie-api-otep.onrender.com"
+set /p "API_URL=Backend URL [Enter=%DEFAULT_API_URL%, type 'offline' for none]: "
 set "RESTORE_ENV_LOCAL=0"
-if not "%API_URL%"=="" (
+if "%API_URL%"=="" set "API_URL=%DEFAULT_API_URL%"
+if /I not "%API_URL%"=="offline" (
   echo Setting EXPO_PUBLIC_API_URL=%API_URL%
   set "EXPO_PUBLIC_API_URL=%API_URL%"
 ) else (
