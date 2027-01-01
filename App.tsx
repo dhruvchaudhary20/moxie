@@ -121,9 +121,10 @@ function TabSlideTransition({
   );
 }
 
-const DOCK_BAR_H = 66;
+const DOCK_BAR_H = 70;
+const DOCK_LIP = 5;
 const NOTCH_HALF = 40;
-const NOTCH_DEPTH = 17;
+const NOTCH_DEPTH = 28;
 const PEBBLE_W = 58;
 const PEBBLE_H = 44;
 
@@ -131,7 +132,7 @@ function buildNotchPaths(totalWidth: number, extraBottom: number) {
   const mid = totalWidth / 2;
   const L = mid - NOTCH_HALF;
   const R = mid + NOTCH_HALF;
-  const topY = 0.5;
+  const topY = 1;
   const valleyY = topY + NOTCH_DEPTH;
   const stroke = [
     `M 0 ${topY}`,
@@ -222,9 +223,10 @@ function MobileNavDock({
     [wideW, bottomInset],
   );
 
-  // Flush opaque edge-to-edge bottom navigation surface with whisper-thin top border
-  const barFront = isDark ? "#1C1712" : "#FAF6E9";
-  const barStroke = isDark ? "rgba(182, 166, 148, 0.24)" : "rgba(101, 77, 62, 0.2)";
+  // Exact sculpted palette & 3D back ridge from reference, attached flush to bottom + left + right
+  const barFront = isDark ? "#221D17" : "#FAF6E9";
+  const barBackLip = isDark ? "#302A21" : "#E8E4CA";
+  const barStroke = isDark ? "#474D36" : "#C1C39E";
   const pebbleTop = isDark ? "#BAC47C" : "#9AA166";
   const pebbleBottom = isDark ? "#86904E" : "#7B8249";
   const pebbleRim = isDark ? "#D2DA9E" : "#B5BC86";
@@ -240,7 +242,7 @@ function MobileNavDock({
         s.dockWrap,
         {
           height: DOCK_BAR_H + bottomInset,
-          backgroundColor: barFront,
+          backgroundColor: palette.canvas,
         },
       ]}
       onLayout={(e) => {
@@ -248,31 +250,59 @@ function MobileNavDock({
         if (Math.abs(w - dockWidth) > 0.5) setDockWidth(w);
       }}
     >
-      {/* Solid opaque flush fill extending across full width & bottom safe area */}
-      <View pointerEvents="none" style={[s.dockBgClip, { overflow: "visible" }]}>
+      {/* Solid opaque sculpted 2-layer notch attached edge-to-edge on bottom, left, right */}
+      <View pointerEvents="none" style={s.dockBgClip}>
         {dockWidth > 0 && (
-          <Animated.View
-            style={[
-              s.notchSvgLayer,
-              {
-                top: -8,
-                width: wideW,
-                height: DOCK_BAR_H + bottomInset + 24,
-                opacity: readyOpacity,
-                transform: [{ translateX: svgTranslateX }],
-              },
-            ]}
-          >
-            <Svg width={wideW} height={DOCK_BAR_H + bottomInset + 24}>
-              <Path d={notchFillPath} fill={barFront} />
-              <Path
-                d={notchStrokePath}
-                fill="none"
-                stroke={barStroke}
-                strokeWidth={0.9}
-              />
-            </Svg>
-          </Animated.View>
+          <>
+            {/* Raised back 3D ridge lip */}
+            <Animated.View
+              style={[
+                s.notchSvgLayer,
+                {
+                  top: 0,
+                  width: wideW,
+                  height: DOCK_BAR_H + bottomInset + 24,
+                  opacity: readyOpacity,
+                  transform: [{ translateX: svgTranslateX }],
+                },
+              ]}
+            >
+              <Svg width={wideW} height={DOCK_BAR_H + bottomInset + 24}>
+                <Path d={notchFillPath} fill={barBackLip} />
+                <Path
+                  d={notchStrokePath}
+                  fill="none"
+                  stroke={barStroke}
+                  strokeWidth={1.1}
+                  opacity={0.65}
+                />
+              </Svg>
+            </Animated.View>
+
+            {/* Front curved sculpted surface */}
+            <Animated.View
+              style={[
+                s.notchSvgLayer,
+                {
+                  top: DOCK_LIP,
+                  width: wideW,
+                  height: DOCK_BAR_H + bottomInset + 24,
+                  opacity: readyOpacity,
+                  transform: [{ translateX: svgTranslateX }],
+                },
+              ]}
+            >
+              <Svg width={wideW} height={DOCK_BAR_H + bottomInset + 24}>
+                <Path d={notchFillPath} fill={barFront} />
+                <Path
+                  d={notchStrokePath}
+                  fill="none"
+                  stroke={barStroke}
+                  strokeWidth={1.4}
+                />
+              </Svg>
+            </Animated.View>
+          </>
         )}
       </View>
 
@@ -2570,6 +2600,7 @@ const s = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
+    overflow: "hidden",
   },
   notchSvgLayer: {
     position: "absolute",
@@ -2577,7 +2608,7 @@ const s = StyleSheet.create({
   },
   pebblePod: {
     position: "absolute",
-    top: -17,
+    top: -15,
     left: 0,
     width: PEBBLE_W,
     height: PEBBLE_H + 4,

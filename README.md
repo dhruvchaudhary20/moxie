@@ -2,10 +2,10 @@
 
 Grounded everyday wellness with private, on-device expression checks, guided micro-activities, local check-in streaks & micro-journaling, Spotify suggestions, Expert-Led Circles, and Multi-User Mood Rooms.
 
-## Download for Android (v1.2.0)
+## Download for Android (v1.2.1)
 
 - **Latest release page:** https://github.com/dhruvchaudhary20/moxie/releases/latest
-- **Direct APK download (`v1.2.0`, Android 7.0+):** https://github.com/dhruvchaudhary20/moxie/releases/download/v1.2.0/Moxie-v1.2.0.apk
+- **Direct APK download (`v1.2.1`, Android 7.0+):** https://github.com/dhruvchaudhary20/moxie/releases/download/v1.2.1/Moxie-v1.2.1.apk
 
 ## Three Connected Surfaces
 

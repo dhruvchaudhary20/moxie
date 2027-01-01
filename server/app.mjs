@@ -846,8 +846,18 @@ export function createApi({
     };
     try {
       const origin = req.headers.origin;
+      const reqHost = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim().toLowerCase();
+      let isSameOrigin = false;
+      if (origin && reqHost) {
+        try {
+          isSameOrigin = new URL(origin).host.toLowerCase() === reqHost;
+        } catch {
+          isSameOrigin = false;
+        }
+      }
       if (
         origin &&
+        !isSameOrigin &&
         !allowedOrigins.includes(origin) &&
         !allowedOrigins.includes("*")
       )
@@ -876,7 +886,7 @@ export function createApi({
       const path = url.pathname;
 
       if (path === "/api/health" && req.method === "GET")
-        return send(200, { ok: true, app: "moxie", version: "1.2.0", storage: db.kind });
+        return send(200, { ok: true, app: "moxie", version: "1.2.1", storage: db.kind });
 
       await ready;
 

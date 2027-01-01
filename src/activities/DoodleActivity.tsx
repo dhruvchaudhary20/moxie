@@ -45,6 +45,8 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
   const [activePoints, setActivePoints] = useState<Point[]>([]);
   const [strokeColor, setStrokeColor] = useState(paletteColors[1]);
   const [panHandlers, setPanHandlers] = useState<GestureResponderHandlers>({});
+  const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
+  const canvasRef = useRef<React.ElementRef<typeof View>>(null);
 
   const colorRef = useRef(strokeColor);
   const activePointsRef = useRef<Point[]>([]);
@@ -54,6 +56,29 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
   }, [strokeColor]);
 
   useEffect(() => {
+    const readCanvasPoint = (evt: GestureResponderEvent): Point => {
+      if (Platform.OS === "web") {
+        const node = canvasRef.current as unknown as HTMLElement | null;
+        const ne = evt.nativeEvent as GestureResponderEvent["nativeEvent"] & {
+          clientX?: number;
+          clientY?: number;
+        };
+        if (
+          node &&
+          typeof node.getBoundingClientRect === "function" &&
+          typeof ne.clientX === "number" &&
+          typeof ne.clientY === "number"
+        ) {
+          const rect = node.getBoundingClientRect();
+          return {
+            x: Math.max(0, Math.min(rect.width, ne.clientX - rect.left)),
+            y: Math.max(0, Math.min(rect.height, ne.clientY - rect.top)),
+          };
+        }
+      }
+      return getPoint(evt);
+    };
+
     const commitStroke = () => {
       const pts = activePointsRef.current;
       if (pts.length > 0) {
@@ -72,12 +97,12 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
       onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (evt) => {
-        const pt = getPoint(evt);
+        const pt = readCanvasPoint(evt);
         activePointsRef.current = [pt];
         setActivePoints([pt]);
       },
       onPanResponderMove: (evt) => {
-        const pt = getPoint(evt);
+        const pt = readCanvasPoint(evt);
         const next = [...activePointsRef.current, pt];
         activePointsRef.current = next;
         setActivePoints(next);
@@ -129,7 +154,19 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
         </View>
 
         <View
+          ref={canvasRef}
           accessibilityLabel="Drawing canvas"
+          onLayout={(e) => {
+            const { width, height } = e.nativeEvent.layout;
+            if (width > 0 && height > 0) {
+              setCanvasSize((prev) =>
+                Math.abs(prev.width - width) < 0.5 &&
+                Math.abs(prev.height - height) < 0.5
+                  ? prev
+                  : { width, height },
+              );
+            }
+          }}
           style={[
             s.canvas,
             {
@@ -150,29 +187,37 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
               </Text>
             </View>
           )}
-          <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
-            {strokes.map((st, idx) => (
-              <Path
-                key={idx}
-                d={pointsToSvgPath(st.points)}
-                stroke={st.color}
-                strokeWidth={4}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                fill="none"
-              />
-            ))}
-            {activePoints.length > 0 && (
-              <Path
-                d={pointsToSvgPath(activePoints)}
-                stroke={strokeColor}
-                strokeWidth={4}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                fill="none"
-              />
-            )}
-          </Svg>
+          {canvasSize.width > 0 && canvasSize.height > 0 && (
+            <Svg
+              width={canvasSize.width}
+              height={canvasSize.height}
+              viewBox={`0 0 ${canvasSize.width} ${canvasSize.height}`}
+              style={{ position: "absolute", top: 0, left: 0 }}
+              pointerEvents="none"
+            >
+              {strokes.map((st, idx) => (
+                <Path
+                  key={idx}
+                  d={pointsToSvgPath(st.points)}
+                  stroke={st.color}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  fill="none"
+                />
+              ))}
+              {activePoints.length > 0 && (
+                <Path
+                  d={pointsToSvgPath(activePoints)}
+                  stroke={strokeColor}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  fill="none"
+                />
+              )}
+            </Svg>
+          )}
         </View>
 
         <View style={s.toolbar}>
