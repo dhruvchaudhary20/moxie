@@ -23,6 +23,69 @@
   let lockPinDraft = "";
   let isAppLocked = false;
   let hiddenAt = null;
+  let notifPollTimer = null;
+  let seenAdminNotifIds = new Set();
+  let firstAdminNotifLoad = true;
+  let guideChatTimer = null;
+  let guideChatPendingAtt = null;
+  let cropState = { img: null, zoom: 1, ox: 0, oy: 0, dragging: false, lx: 0, ly: 0 };
+
+  const AVATAR_PRESETS = [
+    { id: "preset:sage", label: "Leaf", bg: "#DCE2C1", fg: "#5C683B", svg: '<path d="M19 5C12 5 6 9 6 17c8 0 13-5 13-12ZM6 17c2-4 5-7 9-9" stroke="#5C683B" stroke-width="2" stroke-linecap="round" fill="none"/>' },
+    { id: "preset:sun", label: "Sun", bg: "#F8E6B3", fg: "#B9721B", svg: '<circle cx="12" cy="12" r="4.5" fill="#B9721B"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8" stroke="#B9721B" stroke-width="2" stroke-linecap="round"/>' },
+    { id: "preset:moon", label: "Moon", bg: "#2E323C", fg: "#F5E29C", svg: '<path d="M18.5 14.5A7 7 0 0 1 9.5 5.5a7 7 0 1 0 9 9Z" fill="#F5E29C"/>' },
+    { id: "preset:clay", label: "Bloom", bg: "#F2D7CD", fg: "#A34F37", svg: '<circle cx="12" cy="12" r="6" fill="#A34F37" opacity="0.28"/><circle cx="12" cy="12" r="3.4" fill="#A34F37"/>' },
+    { id: "preset:wave", label: "Calm", bg: "#D4E1E3", fg: "#466E78", svg: '<path d="M3 13c2.5-3 5-3 7.5 0s5 3 7.5 0 2.5-1.5 3-1" stroke="#466E78" stroke-width="2.2" stroke-linecap="round" fill="none"/>' },
+    { id: "preset:plum", label: "Dusk", bg: "#E7DCE6", fg: "#72526B", svg: '<path d="M12 4l2.1 5.9L20 12l-5.9 2.1L12 20l-2.1-5.9L4 12l5.9-2.1Z" fill="#72526B"/>' },
+  ];
+  const INITIAL_GRADIENTS = [
+    ["#1E263B", "#303D59", "#DCE3EF"],
+    ["#3C566C", "#526F88", "#EDF4FA"],
+    ["#5E6E3F", "#768752", "#FBF7E4"],
+    ["#9E4E3B", "#B9644E", "#FFF4E8"],
+    ["#5E4158", "#77556F", "#F8ECF5"],
+    ["#CBD7E5", "#DEE7F2", "#1E2D42"],
+  ];
+  const GENDER_OPTIONS = [
+    { id: "prefer_not_to_say", label: "Prefer not to say" },
+    { id: "female", label: "Female" },
+    { id: "male", label: "Male" },
+    { id: "non_binary", label: "Non-binary" },
+    { id: "other", label: "Other" },
+  ];
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  function pickGrad(name) {
+    let h = 0;
+    const s = String(name || "A").trim().toLowerCase();
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return INITIAL_GRADIENTS[h % INITIAL_GRADIENTS.length];
+  }
+
+  function renderAvatarInner(name, avatarUrl, sizePx = 38) {
+    if (typeof avatarUrl === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(avatarUrl)) {
+      return `<img src="${esc(avatarUrl)}" alt="${esc(name || "Admin")}" style="width:100%;height:100%;object-fit:cover;display:block;border-radius:999px" />`;
+    }
+    const preset = AVATAR_PRESETS.find((p) => p.id === avatarUrl);
+    if (preset) {
+      return `<span style="width:100%;height:100%;display:inline-flex;align-items:center;justify-content:center;background:${preset.bg};border-radius:999px"><svg width="${Math.round(sizePx * 0.62)}" height="${Math.round(sizePx * 0.62)}" viewBox="0 0 24 24">${preset.svg}</svg></span>`;
+    }
+    const [c1, c2, fg] = pickGrad(name);
+    const ch = (String(name || "A").trim()[0] || "A").toUpperCase();
+    return `<span style="width:100%;height:100%;display:inline-flex;align-items:center;justify-content:center;background:linear-gradient(135deg,${c1},${c2});color:${fg};font-weight:800;font-size:${Math.max(13, Math.round(sizePx * 0.44))}px;border-radius:999px">${esc(ch)}</span>`;
+  }
+
+  function biometricStatus() {
+    try {
+      if (typeof window.MoxieAdminNative?.getBiometricStatus === "function") {
+        return String(window.MoxieAdminNative.getBiometricStatus());
+      }
+      if (window.MoxieAdminNative?.hasFingerprint?.()) return "ready";
+      return "unavailable";
+    } catch {
+      return "unavailable";
+    }
+  }
 
   const $ = (id) => document.getElementById(id);
   const esc = (v) =>
@@ -131,9 +194,23 @@
     }
   }
 
-  window.__moxieAdminBioResult = (ok) => {
+  window.__moxieAdminBioResult = (ok, msg) => {
     if (ok && isAppLocked) {
       unlockToPreviousView();
+      return;
+    }
+    if (!ok && msg && isAppLocked) {
+      const el = $("lock-error");
+      if (el) {
+        el.textContent = String(msg);
+        el.classList.remove("hidden");
+      }
+    }
+  };
+
+  window.__moxieAdminOpenTab = (tab) => {
+    if (token && !isAppLocked && ["overview", "reports", "guides", "users", "chats", "tickets", "admins", "db", "profile"].includes(tab)) {
+      void renderTab(tab);
     }
   };
 
@@ -209,6 +286,94 @@
     $("admin-lock-view").classList.add("hidden");
     $("change-pass-view").classList.remove("hidden");
   }
+  function refreshHeaderAvatar(admin) {
+    const el = $("admin-avatar");
+    if (!el) return;
+    el.innerHTML = renderAvatarInner(admin?.username || "AD", admin?.avatarUrl || null, 38);
+    el.title = `${admin?.username || "Admin"} — Profile & Settings`;
+  }
+
+  function startAdminNotifPolling() {
+    if (notifPollTimer) clearInterval(notifPollTimer);
+    try { window.MoxieAdminNative?.requestNotificationPermission?.(); } catch {}
+    void pollAdminNotifications();
+    notifPollTimer = setInterval(() => {
+      if (token && !document.hidden) void pollAdminNotifications();
+    }, 12000);
+  }
+
+  async function pollAdminNotifications() {
+    if (!token) return;
+    try {
+      const res = await api("/api/admin/notifications");
+      const badge = $("badge-notifs");
+      if (badge) {
+        badge.textContent = res.unreadCount > 99 ? "99+" : String(res.unreadCount || 0);
+        badge.classList.toggle("hidden", !res.unreadCount);
+      }
+      if (firstAdminNotifLoad) {
+        res.notifications.forEach((n) => seenAdminNotifIds.add(n.id));
+        firstAdminNotifLoad = false;
+      } else {
+        for (const n of res.notifications) {
+          if (!n.isRead && !seenAdminNotifIds.has(n.id)) {
+            seenAdminNotifIds.add(n.id);
+            if (!res.silent) {
+              toast(`${n.title}: ${n.body}`);
+              try {
+                window.MoxieAdminNative?.showNotification?.(n.title, n.body, n.linkTab || "overview");
+              } catch {}
+              if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+                try { new Notification(n.title, { body: n.body }); } catch {}
+              }
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  async function openNotifModal() {
+    $("notif-modal").classList.remove("hidden");
+    $("notif-list").innerHTML = '<div class="tiny muted" style="padding:18px;text-align:center">Loading alerts…</div>';
+    try {
+      const res = await api("/api/admin/notifications");
+      const badge = $("badge-notifs");
+      if (badge) {
+        badge.textContent = String(res.unreadCount || 0);
+        badge.classList.toggle("hidden", !res.unreadCount);
+      }
+      if (!res.notifications.length) {
+        $("notif-list").innerHTML = '<div class="tiny muted" style="padding:26px;text-align:center">All caught up — no admin alerts yet.</div>';
+        return;
+      }
+      $("notif-list").innerHTML = res.notifications
+        .map(
+          (n) => `<button type="button" class="notif-item ${n.isRead ? "" : "unread"}" data-nid="${esc(n.id)}" data-ntab="${esc(n.linkTab || "overview")}">
+            <div style="flex:1">
+              <strong style="font-size:13px;color:#111522">${esc(n.title)}</strong>
+              <div class="tiny muted" style="margin-top:3px">${esc(n.body)}</div>
+              <div class="tiny muted" style="margin-top:4px;opacity:0.75">${esc(fmtDate(n.created))}</div>
+            </div>
+            ${n.isRead ? "" : '<span class="notif-unread-pip"></span>'}
+          </button>`,
+        )
+        .join("");
+      $("notif-list").querySelectorAll("[data-nid]").forEach((btn) =>
+        btn.addEventListener("click", async () => {
+          const nid = btn.dataset.nid;
+          const ntab = btn.dataset.ntab || "overview";
+          await api("/api/admin/notifications/read", { method: "POST", body: { id: nid } }).catch(() => {});
+          $("notif-modal").classList.add("hidden");
+          void pollAdminNotifications();
+          void renderTab(ntab);
+        }),
+      );
+    } catch (err) {
+      $("notif-list").innerHTML = `<div class="banner err">${esc(err.message)}</div>`;
+    }
+  }
+
   function showApp(admin) {
     activeAdmin = admin;
     $("login-view").classList.add("hidden");
@@ -216,11 +381,8 @@
     $("change-pass-view").classList.add("hidden");
     $("admin-lock-view").classList.add("hidden");
     $("app-view").classList.remove("hidden");
-    const initials = (admin?.username || "AD").slice(0, 2).toUpperCase();
-    if ($("admin-avatar")) {
-      $("admin-avatar").textContent = initials;
-      $("admin-avatar").title = `${admin?.username || "Admin"} — Profile & Settings`;
-    }
+    refreshHeaderAvatar(admin);
+    startAdminNotifPolling();
     void renderTab(currentTab);
   }
 
@@ -726,6 +888,10 @@
                     <div class="tiny muted">${esc(a.email || "No email")}</div>
                     ${a.adminNote ? `<div class="tiny" style="color:#7b273c">${esc(a.adminNote)}</div>` : ""}
                   </div>
+                  <div class="mod-contact-row">
+                    <button class="btn ghost-dark" data-email-guide="${esc(a.userId)}" data-name="${esc(a.fullName)}" data-email="${esc(a.email || "")}" ${a.email ? "" : "disabled"}>✉ Email</button>
+                    <button class="btn ghost-dark" data-chat-guide="${esc(a.userId)}" data-name="${esc(a.fullName)}" data-email="${esc(a.email || "")}">💬 Chat / Docs</button>
+                  </div>
                   <div class="mod-actions">
                     ${
                       a.status !== "rejected"
@@ -769,6 +935,19 @@
           btn.addEventListener("click", () =>
             void viewGuideDoc(btn.dataset.viewDoc, btn.dataset.docName, btn.dataset.docMime),
           ),
+        );
+        content.querySelectorAll("[data-email-guide]").forEach((btn) =>
+          btn.addEventListener("click", () => {
+            $("ge-uid").value = btn.dataset.emailGuide;
+            $("ge-title").textContent = `Email ${btn.dataset.name}`;
+            $("ge-recipient").textContent = `To: ${btn.dataset.email}`;
+            $("ge-subject").value = `Moxie Guide Verification — ${btn.dataset.name}`;
+            $("ge-body").value = "";
+            $("guide-email-modal").classList.remove("hidden");
+          }),
+        );
+        content.querySelectorAll("[data-chat-guide]").forEach((btn) =>
+          btn.addEventListener("click", () => void openGuideChat(btn.dataset.chatGuide, btn.dataset.name, btn.dataset.email)),
         );
         content.querySelectorAll("[data-approve]").forEach((btn) =>
           btn.addEventListener("click", () => {
@@ -1100,21 +1279,71 @@
       } else if (tab === "profile") {
         const meRes = await api("/api/admin/me");
         activeAdmin = meRes.admin;
-        const bioAvailable = hasNativeFingerprint();
+        refreshHeaderAvatar(activeAdmin);
+        const bioState = biometricStatus();
+        const bioAvailable = bioState === "ready";
+        const bioHint =
+          bioState === "ready"
+            ? "Use Android fingerprint on Moxie Admin app"
+            : bioState === "not_enrolled"
+              ? "No fingerprint enrolled in Android Settings"
+              : bioState === "no_hardware"
+                ? "No biometric hardware detected"
+                : "Available in the Moxie Admin Android app";
         const curTimeout = lockTimeoutMs();
         const curLockOn = lockEnabled();
+        let draftAvatar = activeAdmin.avatarUrl || null;
+        const dobParts = (activeAdmin.dob || "").split("-");
+        const curY = dobParts[0] || "";
+        const curM = dobParts[1] || "";
+        const curD = dobParts[2] || "";
+        let draftGender = activeAdmin.gender || "prefer_not_to_say";
+        const nowYear = new Date().getFullYear();
+        const yearOpts = Array.from({ length: 90 }, (_, i) => String(nowYear - 13 - i));
+        const dayOpts = Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, "0"));
+
         content.innerHTML = `
           <div class="split-2">
             <div class="ice-card" style="margin-bottom:0">
               <div class="spot-head">
-                <div class="spot-square">${esc((activeAdmin.username || "AD").slice(0, 2).toUpperCase())}</div>
+                <div class="spot-square" id="prof-avatar-preview">${renderAvatarInner(activeAdmin.username, draftAvatar, 54)}</div>
                 <div>
                   <h3 style="font-size:20px">${esc(activeAdmin.username)}</h3>
                   <div class="tiny muted">${esc(activeAdmin.email || "No email linked")} ${activeAdmin.emailVerified ? '<span class="chip verified">Verified</span>' : '<span class="chip pending">Unverified</span>'}</div>
+                  ${activeAdmin.age ? `<div class="tiny muted">${esc(activeAdmin.age)} yrs · ${esc(GENDER_OPTIONS.find((g) => g.id === draftGender)?.label || "")}</div>` : ""}
                 </div>
               </div>
 
-              <div class="profile-row">
+              <div class="avatar-picker-row">
+                <label class="btn ghost-dark" style="cursor:pointer;margin:0;padding:8px 12px">
+                  <input type="file" id="prof-avatar-file" accept="image/jpeg,image/png,image/webp" class="hidden" />
+                  Upload image
+                </label>
+                <button type="button" class="btn ghost-dark" id="prof-avatar-reset">Use default</button>
+              </div>
+              <div class="preset-grid" id="prof-presets">
+                ${AVATAR_PRESETS.map((p) => `<button type="button" class="preset-orb ${draftAvatar === p.id ? "active" : ""}" data-preset="${esc(p.id)}" title="${esc(p.label)}">${renderAvatarInner(activeAdmin.username, p.id, 34)}</button>`).join("")}
+              </div>
+
+              <div style="margin:10px 0">
+                <label style="font-size:12px;font-weight:700">Date of Birth (Day · Month · Year)</label>
+                <div class="dob-grid">
+                  <select id="prof-dob-d"><option value="">Day</option>${dayOpts.map((d) => `<option value="${d}" ${curD === d ? "selected" : ""}>${Number(d)}</option>`).join("")}</select>
+                  <select id="prof-dob-m"><option value="">Month</option>${MONTHS.map((m, idx) => { const mv = String(idx + 1).padStart(2, "0"); return `<option value="${mv}" ${curM === mv ? "selected" : ""}>${m}</option>`; }).join("")}</select>
+                  <select id="prof-dob-y"><option value="">Year</option>${yearOpts.map((y) => `<option value="${y}" ${curY === y ? "selected" : ""}>${y}</option>`).join("")}</select>
+                </div>
+              </div>
+
+              <div style="margin:10px 0 14px">
+                <label style="font-size:12px;font-weight:700">Gender</label>
+                <div class="gender-pills" id="prof-gender-pills">
+                  ${GENDER_OPTIONS.map((g) => `<button type="button" class="chip-btn ${draftGender === g.id ? "active" : ""}" data-gender="${esc(g.id)}">${esc(g.label)}</button>`).join("")}
+                </div>
+              </div>
+
+              <button type="button" class="btn dark-sm" id="prof-save-details">Save Profile Details</button>
+
+              <div class="profile-row" style="margin-top:14px">
                 <div>
                   <strong style="font-size:13.5px">Email verification</strong>
                   <div class="tiny muted">${activeAdmin.emailVerified ? "Verified via Brevo OTP" : "Verify your admin email with a 6-digit OTP"}</div>
@@ -1155,7 +1384,17 @@
 
             <div class="stack-col">
               <div class="ice-card" style="margin-bottom:0">
-                <h3 style="font-size:18px;margin-bottom:4px">Security &amp; App Lock</h3>
+                <h3 style="font-size:18px;margin-bottom:4px">Alerts, Security &amp; App Lock</h3>
+                <div class="profile-row">
+                  <div>
+                    <strong style="font-size:13.5px">Admin Notifications</strong>
+                    <div class="tiny muted">${activeAdmin.notificationsSilent ? "Muted on this account" : "Alerting on Guide applications, tickets, reports & replies"}</div>
+                  </div>
+                  <label class="profile-switch">
+                    <input type="checkbox" id="prof-notif-toggle" ${!activeAdmin.notificationsSilent ? "checked" : ""} />
+                    <span></span>
+                  </label>
+                </div>
                 <div class="profile-row">
                   <div>
                     <strong style="font-size:13.5px">App Lock (4-digit PIN)</strong>
@@ -1176,7 +1415,7 @@
                 <div class="profile-row">
                   <div>
                     <strong style="font-size:13.5px">Fingerprint unlock</strong>
-                    <div class="tiny muted">${bioAvailable ? "Use Android fingerprint on Moxie Admin app" : "Available in the Moxie Admin Android app"}</div>
+                    <div class="tiny muted">${esc(bioHint)}</div>
                   </div>
                   <label class="profile-switch">
                     <input type="checkbox" id="prof-bio-toggle" ${bioAvailable && localStorage.getItem(LOCK_BIO_KEY) !== "0" ? "checked" : ""} ${!bioAvailable || !curLockOn ? "disabled" : ""} />
@@ -1193,12 +1432,73 @@
               </div>
 
               <div class="dark-contrast-card">
-                <h3 style="font-size:18px;color:#f4f7fc">Moxie Admin v1.1.0</h3>
-                <p class="tiny" style="color:rgba(220,227,239,0.72);margin:6px 0 14px">Deep steel-blue server console with encrypted session handling and audited actions.</p>
+                <h3 style="font-size:18px;color:#f4f7fc">Moxie Admin v1.2.0</h3>
+                <p class="tiny" style="color:rgba(220,227,239,0.72);margin:6px 0 14px">Deep steel-blue server console with encrypted session handling, Guide review chat, and audited actions.</p>
                 <button type="button" class="btn glass-sm" id="prof-logout">Sign out</button>
               </div>
             </div>
           </div>`;
+
+        const updateAvatarDraft = (next) => {
+          draftAvatar = next;
+          $("prof-avatar-preview").innerHTML = renderAvatarInner(activeAdmin.username, draftAvatar, 54);
+          content.querySelectorAll("[data-preset]").forEach((b) =>
+            b.classList.toggle("active", b.dataset.preset === draftAvatar),
+          );
+        };
+        content.querySelectorAll("[data-preset]").forEach((btn) =>
+          btn.addEventListener("click", () => updateAvatarDraft(btn.dataset.preset)),
+        );
+        $("prof-avatar-reset").addEventListener("click", () => updateAvatarDraft(null));
+        $("prof-avatar-file").addEventListener("change", (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          openAvatarCropper(file, (dataUrl) => updateAvatarDraft(dataUrl));
+          e.target.value = "";
+        });
+        content.querySelectorAll("[data-gender]").forEach((btn) =>
+          btn.addEventListener("click", () => {
+            draftGender = btn.dataset.gender;
+            content.querySelectorAll("[data-gender]").forEach((b) =>
+              b.classList.toggle("active", b.dataset.gender === draftGender),
+            );
+          }),
+        );
+        $("prof-save-details").addEventListener("click", async () => {
+          const d = $("prof-dob-d").value;
+          const m = $("prof-dob-m").value;
+          const y = $("prof-dob-y").value;
+          const dob = d && m && y ? `${y}-${m}-${d}` : "";
+          try {
+            const res = await api("/api/admin/me", {
+              method: "PATCH",
+              body: {
+                dob,
+                gender: draftGender,
+                avatarUrl: draftAvatar ?? "",
+              },
+            });
+            activeAdmin = res.admin;
+            refreshHeaderAvatar(activeAdmin);
+            toast("Admin profile updated!");
+            await renderTab("profile");
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
+        $("prof-notif-toggle").addEventListener("change", async (e) => {
+          try {
+            const res = await api("/api/admin/me", {
+              method: "PATCH",
+              body: { notificationsSilent: !e.target.checked },
+            });
+            activeAdmin = res.admin;
+            toast(e.target.checked ? "Admin alerts active." : "Admin alerts muted.");
+            void renderTab("profile");
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
 
         if ($("prof-ver-email")) {
           $("prof-ver-email").addEventListener("click", async () => {
@@ -1461,6 +1761,242 @@
     if (act) moveNavSlider(act);
   });
 
+  function drawCropCanvas() {
+    const canvas = $("avatar-crop-canvas");
+    if (!canvas || !cropState.img) return;
+    const ctx = canvas.getContext("2d");
+    const size = canvas.width;
+    ctx.clearRect(0, 0, size, size);
+    const img = cropState.img;
+    const baseScale = Math.max(size / img.width, size / img.height);
+    const s = baseScale * cropState.zoom;
+    const dw = img.width * s;
+    const dh = img.height * s;
+    const maxOx = Math.max(0, (dw - size) / 2);
+    const maxOy = Math.max(0, (dh - size) / 2);
+    cropState.ox = Math.max(-maxOx, Math.min(maxOx, cropState.ox));
+    cropState.oy = Math.max(-maxOy, Math.min(maxOy, cropState.oy));
+    const dx = (size - dw) / 2 + cropState.ox;
+    const dy = (size - dh) / 2 + cropState.oy;
+    ctx.drawImage(img, dx, dy, dw, dh);
+  }
+
+  let onCropDone = null;
+  function openAvatarCropper(file, cb) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        cropState = { img, zoom: 1, ox: 0, oy: 0, dragging: false, lx: 0, ly: 0 };
+        onCropDone = cb;
+        $("avatar-crop-zoom").value = "1";
+        $("avatar-crop-modal").classList.remove("hidden");
+        drawCropCanvas();
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  const cropCanvas = $("avatar-crop-canvas");
+  if (cropCanvas) {
+    cropCanvas.addEventListener("pointerdown", (e) => {
+      cropState.dragging = true;
+      cropState.lx = e.clientX;
+      cropState.ly = e.clientY;
+      cropCanvas.setPointerCapture?.(e.pointerId);
+    });
+    cropCanvas.addEventListener("pointermove", (e) => {
+      if (!cropState.dragging) return;
+      cropState.ox += e.clientX - cropState.lx;
+      cropState.oy += e.clientY - cropState.ly;
+      cropState.lx = e.clientX;
+      cropState.ly = e.clientY;
+      drawCropCanvas();
+    });
+    cropCanvas.addEventListener("pointerup", () => { cropState.dragging = false; });
+    cropCanvas.addEventListener("pointercancel", () => { cropState.dragging = false; });
+  }
+  $("avatar-crop-zoom").addEventListener("input", (e) => {
+    cropState.zoom = Number(e.target.value) || 1;
+    drawCropCanvas();
+  });
+  $("avatar-crop-cancel").addEventListener("click", () => $("avatar-crop-modal").classList.add("hidden"));
+  $("avatar-crop-save").addEventListener("click", () => {
+    const c = $("avatar-crop-canvas");
+    const out = c.toDataURL("image/jpeg", 0.84);
+    $("avatar-crop-modal").classList.add("hidden");
+    onCropDone?.(out);
+  });
+
+  // Guide Direct Email Modal
+  $("ge-cancel").addEventListener("click", () => $("guide-email-modal").classList.add("hidden"));
+  $("guide-email-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const uid = $("ge-uid").value;
+    $("ge-send").disabled = true;
+    try {
+      const res = await api(`/api/admin/guides/${uid}/email`, {
+        method: "POST",
+        body: { subject: $("ge-subject").value.trim(), body: $("ge-body").value.trim() },
+      });
+      $("guide-email-modal").classList.add("hidden");
+      toast(res.delivered ? "Email sent and logged in Guide chat!" : "Logged in Guide chat & user Inbox (email sender not delivered).");
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      $("ge-send").disabled = false;
+    }
+  });
+
+  // Guide Verification Chat Modal (with attachments)
+  async function loadGuideChat(uid) {
+    const thread = $("gc-thread");
+    try {
+      const data = await api(`/api/admin/guides/${uid}/messages`);
+      if (!data.messages.length) {
+        thread.innerHTML = '<div class="tiny muted" style="text-align:center;margin:auto">No messages yet. Ask for clearer documents or send an update below.</div>';
+        return;
+      }
+      thread.innerHTML = data.messages
+        .map((m) => {
+          const isImg = m.hasAttachment && String(m.attachmentMime || "").startsWith("image/");
+          const attHtml = m.hasAttachment
+            ? isImg
+              ? `<img class="chat-att-img" data-att-url="/api/admin/guides/${esc(uid)}/messages/${esc(m.id)}/attachment" data-att-name="${esc(m.attachmentName || "image")}" alt="${esc(m.attachmentName || "Attachment")}" src="" />`
+              : `<button type="button" class="chat-att-doc" data-dl-url="/api/admin/guides/${esc(uid)}/messages/${esc(m.id)}/attachment" data-dl-name="${esc(m.attachmentName || "file")}">📎 ${esc(m.attachmentName || "Document")}</button>`
+            : "";
+          return `<div class="chat-bubble ${m.senderRole === "admin" ? "admin" : "user"}">
+            <div class="chat-meta">${esc(m.senderRole === "admin" ? `${m.senderName} (Admin)` : m.senderName)} · ${esc(fmtDate(m.created))}</div>
+            ${m.body ? `<div>${esc(m.body).replace(/\n/g, "<br>")}</div>` : ""}
+            ${attHtml}
+          </div>`;
+        })
+        .join("");
+      thread.scrollTop = thread.scrollHeight;
+      thread.querySelectorAll("[data-att-url]").forEach(async (img) => {
+        try {
+          const r = await fetch(img.dataset.attUrl, { headers: { Authorization: `Bearer ${token}` } });
+          if (!r.ok) return;
+          const b = await r.blob();
+          const u = URL.createObjectURL(b);
+          img.src = u;
+          img.addEventListener("click", () => window.open(u, "_blank"));
+        } catch {}
+      });
+      thread.querySelectorAll("[data-dl-url]").forEach((btn) =>
+        btn.addEventListener("click", async () => {
+          try {
+            const r = await fetch(btn.dataset.dlUrl, { headers: { Authorization: `Bearer ${token}` } });
+            if (!r.ok) throw new Error("Could not load file.");
+            const b = await r.blob();
+            const u = URL.createObjectURL(b);
+            const a = document.createElement("a");
+            a.href = u;
+            a.download = btn.dataset.dlName || "attachment";
+            a.click();
+          } catch (err) {
+            toast(err.message, true);
+          }
+        }),
+      );
+    } catch (err) {
+      thread.innerHTML = `<div class="banner err">${esc(err.message)}</div>`;
+    }
+  }
+
+  async function openGuideChat(uid, name, email) {
+    $("gc-uid").value = uid;
+    $("gc-title").textContent = `Verification Chat — ${name}`;
+    $("gc-sub").textContent = email ? `Applicant: ${email}` : "In-app verification thread";
+    guideChatPendingAtt = null;
+    $("gc-att-preview").classList.add("hidden");
+    $("gc-input").value = "";
+    $("guide-chat-modal").classList.remove("hidden");
+    await loadGuideChat(uid);
+    if (guideChatTimer) clearInterval(guideChatTimer);
+    guideChatTimer = setInterval(() => {
+      if (!$("guide-chat-modal").classList.contains("hidden")) void loadGuideChat(uid);
+    }, 4000);
+  }
+
+  $("gc-close").addEventListener("click", () => {
+    $("guide-chat-modal").classList.add("hidden");
+    if (guideChatTimer) { clearInterval(guideChatTimer); guideChatTimer = null; }
+  });
+  $("gc-file").addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 3_500_000) {
+      toast("Attachment must be under 3.5 MB.", true);
+      e.target.value = "";
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      guideChatPendingAtt = {
+        name: file.name,
+        mime: file.type || "application/octet-stream",
+        dataUrl: String(reader.result),
+      };
+      $("gc-att-preview").innerHTML = `📎 ${esc(file.name)} <button type="button" id="gc-att-rm" style="border:0;background:transparent;font-weight:800;cursor:pointer">✕</button>`;
+      $("gc-att-preview").classList.remove("hidden");
+      $("gc-att-rm").addEventListener("click", () => {
+        guideChatPendingAtt = null;
+        $("gc-att-preview").classList.add("hidden");
+      });
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  });
+  $("guide-chat-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const uid = $("gc-uid").value;
+    const msg = $("gc-input").value.trim();
+    if (!msg && !guideChatPendingAtt) return;
+    $("gc-send").disabled = true;
+    try {
+      await api(`/api/admin/guides/${uid}/messages`, {
+        method: "POST",
+        body: {
+          body: msg,
+          alsoEmail: $("gc-also-email").checked,
+          ...(guideChatPendingAtt
+            ? {
+                attachmentName: guideChatPendingAtt.name,
+                attachmentMime: guideChatPendingAtt.mime,
+                attachmentData: guideChatPendingAtt.dataUrl,
+              }
+            : {}),
+        },
+      });
+      $("gc-input").value = "";
+      guideChatPendingAtt = null;
+      $("gc-att-preview").classList.add("hidden");
+      await loadGuideChat(uid);
+      toast("Message sent to applicant!");
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      $("gc-send").disabled = false;
+    }
+  });
+
+  // Notifications Modal Buttons
+  $("admin-notif-btn").addEventListener("click", () => void openNotifModal());
+  $("notif-close").addEventListener("click", () => $("notif-modal").classList.add("hidden"));
+  $("notif-read-all").addEventListener("click", async () => {
+    await api("/api/admin/notifications/read", { method: "POST", body: { all: true } }).catch(() => {});
+    void pollAdminNotifications();
+    void openNotifModal();
+  });
+  $("notif-clear-all").addEventListener("click", async () => {
+    await api("/api/admin/notifications", { method: "DELETE" }).catch(() => {});
+    seenAdminNotifIds.clear();
+    void pollAdminNotifications();
+    void openNotifModal();
+  });
+
   $("admin-avatar").addEventListener("click", () => void renderTab("profile"));
 
   document.querySelectorAll(".nav-pill").forEach((btn) => {
@@ -1476,6 +2012,7 @@
   });
 
   const doLogout = async () => {
+    if (notifPollTimer) { clearInterval(notifPollTimer); notifPollTimer = null; }
     await api("/api/admin/logout", { method: "POST" }).catch(() => {});
     token = "";
     activeAdmin = null;

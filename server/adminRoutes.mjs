@@ -8,6 +8,8 @@ import {
 } from "node:crypto";
 import { roleIds } from "../shared/community.mjs";
 import {
+  computeAgeFromDob as fallbackComputeAge,
+  genderOptions,
   isSyntheticEmail,
   normalizePhoneE164,
   passwordValidationError,
@@ -20,13 +22,19 @@ const sha256 = (value) => createHash("sha256").update(String(value)).digest("hex
 
 const ADMIN_TABLES = {
   admins: {
-    sql: "SELECT id, username, email, phone, email_verified, phone_verified, is_bootstrap, must_create_admin, created, last_login_at FROM admins ORDER BY created DESC LIMIT 100",
+    sql: "SELECT id, username, email, dob, gender, email_verified, is_bootstrap, must_create_admin, created, last_login_at FROM admins ORDER BY created DESC LIMIT 100",
   },
   users: {
     sql: "SELECT id, email, phone, name, role, specialty, verification_status, is_verified_guide, email_verified, phone_verified, dob, gender, notifications_silent, created FROM users ORDER BY created DESC LIMIT 200",
   },
   guide_applications: {
     sql: "SELECT id, user_id, full_name, specialty, license_number, doc_name, doc_mime, status, admin_note, submitted_at, reviewed_at FROM guide_applications ORDER BY submitted_at DESC LIMIT 200",
+  },
+  guide_messages: {
+    sql: "SELECT id, application_id, user_id, sender_role, sender_name, body, attachment_name, attachment_mime, created FROM guide_messages ORDER BY created DESC LIMIT 200",
+  },
+  admin_notifications: {
+    sql: "SELECT id, kind, title, body, link_tab, is_read, created FROM admin_notifications ORDER BY created DESC LIMIT 200",
   },
   circles: {
     sql: "SELECT id, creator_id, title, mood_tag, created FROM circles ORDER BY created DESC LIMIT 200",
@@ -82,11 +90,16 @@ const isOwnerAdmin = (a) => {
   return sha256(email) === expected;
 };
 
-const sanitizeAdmin = (a) => ({
+const sanitizeAdmin = (a, computeAge = fallbackComputeAge) => ({
   id: a.id,
   username: a.username,
   email: a.email || null,
   phone: a.phone || null,
+  dob: a.dob || null,
+  age: a.dob ? computeAge(a.dob) : null,
+  gender: a.gender || "prefer_not_to_say",
+  avatarUrl: a.avatar_url || null,
+  notificationsSilent: Boolean(a.notifications_silent),
   emailVerified: Boolean(a.email_verified),
   phoneVerified: Boolean(a.phone_verified),
   isBootstrap: Boolean(a.is_bootstrap),
@@ -111,6 +124,10 @@ export function createAdminHandler({
   limit,
   readJson,
   notifyUser,
+  notifyAdmins,
+  validateAvatarUrl,
+  validateAttachmentUpload,
+  computeAgeFromDob = fallbackComputeAge,
   hashPassword,
   verifyPassword,
   sendEmail,
@@ -253,7 +270,98 @@ export function createAdminHandler({
     }
 
     if (path === "/api/admin/me" && req.method === "GET") {
-      send(200, { admin: sanitizeAdmin(activeAdmin) });
+      send(200, { admin: sanitizeAdmin(activeAdmin, computeAgeFromDob) });
+      return true;
+    }
+
+    if (path === "/api/admin/me" && req.method === "PATCH") {
+      const data = await readJson(req, 1_200_000);
+      let nextDob = activeAdmin.dob || null;
+      if (data.dob !== undefined) {
+        if (data.dob === null || data.dob === "") {
+          nextDob = null;
+        } else {
+          const cleanDob = String(data.dob).trim();
+          if (computeAgeFromDob(cleanDob) === null) {
+            fail(400, "Choose a valid date of birth (age 13–120).");
+          }
+          nextDob = cleanDob;
+        }
+      }
+      let nextGender = activeAdmin.gender || "prefer_not_to_say";
+      if (data.gender !== undefined) {
+        const g = String(data.gender || "").trim();
+        if (!genderOptions.some((o) => o.id === g)) {
+          fail(400, "Choose a valid gender option.");
+        }
+        nextGender = g;
+      }
+      const nextAvatar =
+        validateAvatarUrl && data.avatarUrl !== undefined
+          ? validateAvatarUrl(data.avatarUrl)
+          : data.avatarUrl === undefined
+            ? activeAdmin.avatar_url || null
+            : null;
+      const nextSilent =
+        typeof data.notificationsSilent === "boolean"
+          ? data.notificationsSilent
+            ? 1
+            : 0
+          : activeAdmin.notifications_silent
+            ? 1
+            : 0;
+      await run(
+        "UPDATE admins SET dob=?, gender=?, avatar_url=?, notifications_silent=? WHERE id=?",
+        nextDob,
+        nextGender,
+        nextAvatar,
+        nextSilent,
+        activeAdmin.id,
+      );
+      const updated = await one("SELECT * FROM admins WHERE id=?", activeAdmin.id);
+      send(200, { admin: sanitizeAdmin(updated, computeAgeFromDob) });
+      return true;
+    }
+
+    // Admin Notifications Bell & Feed
+    if (path === "/api/admin/notifications" && req.method === "GET") {
+      const rows = await all(
+        "SELECT * FROM admin_notifications ORDER BY created DESC LIMIT 80",
+      );
+      const unread = (
+        await one("SELECT COUNT(*) AS c FROM admin_notifications WHERE is_read=0")
+      ).c;
+      send(200, {
+        unreadCount: unread,
+        silent: Boolean(activeAdmin.notifications_silent),
+        notifications: rows.map((n) => ({
+          id: n.id,
+          kind: n.kind,
+          title: n.title,
+          body: n.body,
+          linkTab: n.link_tab || "overview",
+          refId: n.ref_id || null,
+          isRead: Boolean(n.is_read),
+          created: n.created,
+        })),
+      });
+      return true;
+    }
+
+    if (path === "/api/admin/notifications/read" && req.method === "POST") {
+      const data = await readJson(req);
+      if (data.all === true) {
+        await run("UPDATE admin_notifications SET is_read=1");
+      } else if (typeof data.id === "string" && data.id) {
+        await run("UPDATE admin_notifications SET is_read=1 WHERE id=?", data.id);
+      }
+      send(200, { ok: true });
+      return true;
+    }
+
+    if (path === "/api/admin/notifications" && req.method === "DELETE") {
+      await run("DELETE FROM admin_notifications");
+      send(200, { cleared: true });
       return true;
     }
 
@@ -475,6 +583,7 @@ export function createAdminHandler({
         roomMsgCount,
         openTickets,
         reportsCount,
+        unreadNotifications,
       ] = await Promise.all([
         one("SELECT COUNT(*) AS c FROM users"),
         one("SELECT COUNT(*) AS c FROM guide_applications WHERE status='pending'"),
@@ -487,13 +596,14 @@ export function createAdminHandler({
         one("SELECT COUNT(*) AS c FROM room_messages"),
         one("SELECT COUNT(*) AS c FROM support_tickets WHERE status='open'"),
         one("SELECT COUNT(*) AS c FROM reports"),
+        one("SELECT COUNT(*) AS c FROM admin_notifications WHERE is_read=0"),
       ]);
       const logs = await all(
         "SELECT * FROM admin_audit_logs ORDER BY created DESC LIMIT 20",
       );
       send(200, {
         storage: db.kind,
-        admin: sanitizeAdmin(activeAdmin),
+        admin: sanitizeAdmin(activeAdmin, computeAgeFromDob),
         counts: {
           users: usersCount.c,
           pendingGuides: pendingGuides.c,
@@ -507,6 +617,7 @@ export function createAdminHandler({
           roomMessages: roomMsgCount.c,
           openTickets: openTickets.c,
           reports: reportsCount.c,
+          unreadNotifications: unreadNotifications.c,
         },
         recentLogs: logs,
       });
@@ -615,8 +726,8 @@ export function createAdminHandler({
         body:
           decision === "verified"
             ? "Your credentials were approved. You can now host Circles and share Guidance, videos, and pictures."
-            : note || "Your application needs updates before approval. Contact support for details.",
-        refType: "guide",
+            : note || "Your application needs updates before approval. Tap to reply or upload additional documents.",
+        refType: "guide_chat",
         refId: userId,
       });
       await audit(
@@ -627,6 +738,209 @@ export function createAdminHandler({
         `${appRow.full_name} (${appRow.license_number}) ${note ? `— ${note}` : ""}`,
       );
       send(200, { ok: true, status: decision });
+      return true;
+    }
+
+    // Direct Email to Guide Applicant (logged into Guide Verification Chat + user inbox notification)
+    const guideEmailMatch = path.match(/^\/api\/admin\/guides\/([a-f0-9-]{36})\/email$/);
+    if (guideEmailMatch && req.method === "POST") {
+      const userId = guideEmailMatch[1];
+      const data = await readJson(req);
+      const appRow = await one(
+        `SELECT ga.*, u.email FROM guide_applications ga JOIN users u ON u.id=ga.user_id WHERE ga.user_id=?`,
+        userId,
+      );
+      if (!appRow) fail(404, "Guide application not found.");
+      const targetEmail = !isSyntheticEmail(appRow.email) ? appRow.email : null;
+      if (!targetEmail) fail(400, "This applicant has no email address on file.");
+      const subject =
+        typeof data.subject === "string" && data.subject.trim()
+          ? data.subject.trim().slice(0, 140)
+          : `Moxie Guide Verification — ${appRow.full_name}`;
+      const message =
+        typeof data.body === "string" ? data.body.trim().slice(0, 3000) : "";
+      if (!message) fail(400, "Enter an email message.");
+      const delivery = sendEmail
+        ? await sendEmail({
+            to: targetEmail,
+            subject,
+            text: `${message}\n\nYou can also reply directly with images or PDF documents inside the Moxie app under Account → Guide Verification Chat.\n\n— Moxie Review Team`,
+          })
+        : { delivered: false, reason: "not_configured" };
+      const now = clock();
+      await run(
+        `INSERT INTO guide_messages(
+           id,application_id,user_id,sender_role,sender_name,body,attachment_name,attachment_mime,attachment_data,created
+         ) VALUES(?,?,?,'admin',?,?,NULL,NULL,NULL,?)`,
+        randomUUID(),
+        appRow.id,
+        userId,
+        actor,
+        `[Email: ${subject}]\n${message}`,
+        now,
+      );
+      await notifyUser(userId, {
+        kind: "guide_email",
+        title: `Email from Moxie Review: ${subject}`,
+        body: message.slice(0, 180),
+        refType: "guide_chat",
+        refId: userId,
+      });
+      await audit(
+        actor,
+        "guide_email_sent",
+        "user",
+        userId,
+        `delivered=${Boolean(delivery?.delivered)} subject=${subject}`,
+      );
+      send(200, {
+        ok: true,
+        delivered: Boolean(delivery?.delivered),
+        reason: delivery?.reason || null,
+      });
+      return true;
+    }
+
+    // Admin ↔ User Guide Verification Chat (with image & doc attachments)
+    const guideMsgsMatch = path.match(/^\/api\/admin\/guides\/([a-f0-9-]{36})\/messages$/);
+    if (guideMsgsMatch && req.method === "GET") {
+      const userId = guideMsgsMatch[1];
+      const appRow = await one(
+        `SELECT ga.id, ga.user_id, ga.full_name, ga.specialty, ga.license_number, ga.status, ga.doc_name, ga.doc_mime, u.email
+         FROM guide_applications ga JOIN users u ON u.id=ga.user_id WHERE ga.user_id=?`,
+        userId,
+      );
+      if (!appRow) fail(404, "Guide application not found.");
+      const rows = await all(
+        `SELECT id, sender_role, sender_name, body, attachment_name, attachment_mime, created,
+                CASE WHEN attachment_data IS NOT NULL AND attachment_data != '' THEN 1 ELSE 0 END AS has_attachment
+         FROM guide_messages WHERE user_id=? ORDER BY created ASC LIMIT 200`,
+        userId,
+      );
+      send(200, {
+        application: {
+          id: appRow.id,
+          userId: appRow.user_id,
+          fullName: appRow.full_name,
+          email: isSyntheticEmail(appRow.email) ? null : appRow.email,
+          specialty: appRow.specialty,
+          licenseNumber: appRow.license_number,
+          status: appRow.status,
+          docName: appRow.doc_name,
+          docMime: appRow.doc_mime,
+        },
+        messages: rows.map((m) => ({
+          id: m.id,
+          senderRole: m.sender_role,
+          senderName: m.sender_name,
+          body: m.body,
+          hasAttachment: Boolean(m.has_attachment),
+          attachmentName: m.attachment_name || null,
+          attachmentMime: m.attachment_mime || null,
+          created: m.created,
+        })),
+      });
+      return true;
+    }
+
+    if (guideMsgsMatch && req.method === "POST") {
+      const userId = guideMsgsMatch[1];
+      const appRow = await one(
+        `SELECT ga.*, u.email FROM guide_applications ga JOIN users u ON u.id=ga.user_id WHERE ga.user_id=?`,
+        userId,
+      );
+      if (!appRow) fail(404, "Guide application not found.");
+      const data = await readJson(req, 6_000_000);
+      const att = data.attachmentData
+        ? validateAttachmentUpload(
+            data.attachmentData,
+            data.attachmentMime,
+            data.attachmentName,
+          )
+        : null;
+      const msgText =
+        typeof data.body === "string" ? data.body.trim().slice(0, 2000) : "";
+      if (!msgText && !att)
+        fail(400, "Enter a message or attach an image/document.");
+      const id = randomUUID();
+      const now = clock();
+      const storedBody = msgText || (att ? `Attached ${att.attachmentName}` : "");
+      await run(
+        `INSERT INTO guide_messages(
+           id,application_id,user_id,sender_role,sender_name,body,attachment_name,attachment_mime,attachment_data,created
+         ) VALUES(?,?,?,'admin',?,?,?,?,?,?)`,
+        id,
+        appRow.id,
+        userId,
+        actor,
+        storedBody,
+        att?.attachmentName || null,
+        att?.attachmentMime || null,
+        att?.attachmentData || null,
+        now,
+      );
+      await notifyUser(userId, {
+        kind: "guide_message",
+        title: "Message from Moxie Review Team",
+        body: storedBody.slice(0, 180),
+        refType: "guide_chat",
+        refId: userId,
+      });
+      if (data.alsoEmail !== false && sendEmail && !isSyntheticEmail(appRow.email)) {
+        void sendEmail({
+          to: appRow.email,
+          subject: "Update on your Moxie Guide verification",
+          text: `${storedBody}\n\nOpen the Moxie app (Account → Guide Verification Chat) to reply or upload requested documents.\n\n— Moxie Review Team`,
+        }).catch(() => {});
+      }
+      await audit(
+        actor,
+        "guide_chat_message",
+        "user",
+        userId,
+        att ? `attachment=${att.attachmentName}` : "text_message",
+      );
+      send(201, {
+        message: {
+          id,
+          senderRole: "admin",
+          senderName: actor,
+          body: storedBody,
+          hasAttachment: Boolean(att),
+          attachmentName: att?.attachmentName || null,
+          attachmentMime: att?.attachmentMime || null,
+          created: now,
+        },
+      });
+      return true;
+    }
+
+    const guideAttMatch = path.match(
+      /^\/api\/admin\/guides\/([a-f0-9-]{36})\/messages\/([a-f0-9-]{36})\/attachment$/,
+    );
+    if (guideAttMatch && req.method === "GET") {
+      const msg = await one(
+        "SELECT attachment_name, attachment_mime, attachment_data FROM guide_messages WHERE id=? AND user_id=?",
+        guideAttMatch[2],
+        guideAttMatch[1],
+      );
+      if (!msg || !msg.attachment_data) fail(404, "Attachment not found.");
+      const raw = String(msg.attachment_data);
+      const comma = raw.indexOf(",");
+      const buf = Buffer.from(comma >= 0 ? raw.slice(comma + 1) : raw, "base64");
+      const mime = msg.attachment_mime || "application/octet-stream";
+      const disp =
+        mime.startsWith("image/") || mime === "application/pdf"
+          ? "inline"
+          : "attachment";
+      const safeName = String(msg.attachment_name || "attachment").replace(
+        /[^a-zA-Z0-9._-]/g,
+        "_",
+      );
+      res.setHeader("Content-Type", mime);
+      res.setHeader("Content-Disposition", `${disp}; filename="${safeName}"`);
+      res.writeHead(200);
+      res.end(buf);
       return true;
     }
 

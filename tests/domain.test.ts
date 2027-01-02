@@ -11,6 +11,7 @@ import {
   refineExpressionScores,
 } from "../src/domain";
 import {
+  clampPoint,
   countWords,
   formatClock,
   haversineMeters,
@@ -282,4 +283,19 @@ test("computeStreak counts activity-only and journal-only days", () => {
     ),
     2,
   );
+});
+
+test("clampPoint locks out-of-bounds drags cleanly to canvas edges instead of snapping to (0,0)", () => {
+  // Drag past bottom edge onto color palette
+  assert.deepEqual(clampPoint(180, 345, 320, 300), { x: 180, y: 300 });
+  // Drag past top edge
+  assert.deepEqual(clampPoint(90, -40, 320, 300), { x: 90, y: 0 });
+  // Drag past left edge
+  assert.deepEqual(clampPoint(-25, 140, 320, 300), { x: 0, y: 140 });
+  // Drag past right edge
+  assert.deepEqual(clampPoint(410, 140, 320, 300), { x: 320, y: 140 });
+  // Non-finite values stay safe
+  assert.deepEqual(clampPoint(Number.NaN, 50, 320, 300), { x: 0, y: 50 });
+  // Valid interior point unchanged
+  assert.deepEqual(clampPoint(120, 150, 320, 300), { x: 120, y: 150 });
 });

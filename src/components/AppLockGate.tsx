@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Crypto from "expo-crypto";
-import Svg, { Path } from "react-native-svg";
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useI18n } from "../i18n";
 import { useTheme } from "../theme";
 import { triggerHaptic } from "../services/haptics";
@@ -38,18 +38,8 @@ export function clearAutoLockSuppression() {
   suppressUntil = 0;
 }
 
-function FingerprintGlyph({ color, size = 24 }: { color: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path d="M12 11v4" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
-      <Path d="M9.5 19.5c.8-2 1-4.3.7-6.8" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
-      <Path d="M14.8 18.8c.5-1.9.6-3.9.2-5.8" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
-      <Path d="M7.2 17.5c-.6-2-.5-4.3.4-6.4a4.7 4.7 0 0 1 8.8 0c.5 1.1.7 2.4.7 3.7" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
-      <Path d="M4.8 15a8 8 0 0 1 13.7-5.6" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
-      <Path d="M19.3 12.2c.2 1.2.1 2.4-.2 3.6" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
-      <Path d="M6.3 7.6a9.5 9.5 0 0 1 11.4 0" stroke={color} strokeWidth={1.6} strokeLinecap="round" opacity={0.75} />
-    </Svg>
-  );
+function FingerprintGlyph({ color, size = 28 }: { color: string; size?: number }) {
+  return <MaterialIcons name="fingerprint" size={size} color={color} />;
 }
 
 async function hashPin(pin: string) {
@@ -308,7 +298,7 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
                   },
                 ]}
               >
-                <FingerprintGlyph color={palette.accent} size={24} />
+                <FingerprintGlyph color={palette.accent} size={28} />
               </Pressable>
             );
           }

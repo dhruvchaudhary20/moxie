@@ -46,6 +46,7 @@ import { TypingDots } from "./components/TypingDots";
 import { AvatarView } from "./components/AvatarView";
 import { FaqSearchView } from "./components/FaqSearchView";
 import { GuideMediaCard } from "./components/GuideMediaCard";
+import { GuideVerifyChatModal } from "./components/GuideVerifyChatModal";
 import { pickCircleMedia, type PickedFile } from "./components/MediaPickers";
 import { triggerHaptic } from "./services/haptics";
 import { useI18n } from "./i18n";
@@ -123,6 +124,7 @@ export function CommunityScreen({
   // Inbox & Notifications
   const [notifications, setNotifications] = useState<InboxNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [guideChatOpen, setGuideChatOpen] = useState(false);
   const seenNotifIds = useRef<Set<string>>(new Set());
   const firstNotifLoad = useRef(true);
 
@@ -735,10 +737,9 @@ export function CommunityScreen({
                   else switchSection("rooms");
                 } else if (item.refType === "connection") {
                   switchSection("peers");
-                } else if (
-                  item.refType === "guide" ||
-                  item.refType === "ticket"
-                ) {
+                } else if (item.refType === "guide_chat" || item.refType === "guide") {
+                  setGuideChatOpen(true);
+                } else if (item.refType === "ticket") {
                   onOpenAccount?.();
                 }
               }}
@@ -2048,6 +2049,11 @@ export function CommunityScreen({
           )}
         </>
       )}
+      <GuideVerifyChatModal
+        visible={guideChatOpen}
+        onClose={() => setGuideChatOpen(false)}
+        token={token}
+      />
     </View>
   );
 }

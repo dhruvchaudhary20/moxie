@@ -78,3 +78,35 @@ export async function pickCircleMedia(
     dataUrl,
   };
 }
+
+export async function pickChatAttachment(): Promise<PickedFile | null> {
+  suppressNextAutoLock();
+  const result = await DocumentPicker.getDocumentAsync({
+    type: [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/gif",
+      "application/pdf",
+      "text/plain",
+      "application/msword",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ],
+    copyToCacheDirectory: true,
+    multiple: false,
+  }).finally(() => {
+    setTimeout(clearAutoLockSuppression, 1200);
+  });
+  if (result.canceled || !result.assets?.[0]) return null;
+  const asset = result.assets[0];
+  if (asset.size && asset.size > MAX_BYTES) {
+    throw new Error("Attachment is too large (max ~3.5 MB).");
+  }
+  const mime = asset.mimeType || "application/octet-stream";
+  const dataUrl = await uriToBase64(asset.uri, mime);
+  return {
+    name: asset.name || "attachment",
+    mime,
+    dataUrl,
+  };
+}

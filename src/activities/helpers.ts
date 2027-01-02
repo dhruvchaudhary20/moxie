@@ -1,5 +1,21 @@
 export type Point = { x: number; y: number };
 
+export function clampPoint(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): Point {
+  const safeW = Number.isFinite(width) && width > 0 ? width : 0;
+  const safeH = Number.isFinite(height) && height > 0 ? height : 0;
+  const safeX = Number.isFinite(x) ? x : 0;
+  const safeY = Number.isFinite(y) ? y : 0;
+  return {
+    x: safeW > 0 ? Math.max(0, Math.min(safeW, safeX)) : 0,
+    y: safeH > 0 ? Math.max(0, Math.min(safeH, safeY)) : 0,
+  };
+}
+
 export function haversineMeters(
   lat1: number,
   lon1: number,

@@ -195,6 +195,32 @@ export type FaqItem = {
   score: number;
 };
 
+export type GuideMessage = {
+  id: string;
+  senderRole: "admin" | "user";
+  senderName: string;
+  body: string;
+  hasAttachment: boolean;
+  attachmentName: string | null;
+  attachmentMime: string | null;
+  created: number;
+};
+
+export type GuideMessagesResponse = {
+  application: {
+    id: string;
+    fullName: string;
+    specialty: string;
+    licenseNumber: string;
+    status: string;
+    adminNote: string | null;
+    docName: string;
+    submittedAt: number;
+    reviewedAt: number | null;
+  } | null;
+  messages: GuideMessage[];
+};
+
 export type SupportTicket = {
   id: string;
   category: string;

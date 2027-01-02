@@ -56,8 +56,12 @@ import {
 } from "./src/components/StreakCalendar";
 import { AvatarView } from "./src/components/AvatarView";
 import { WebLandingPage } from "./src/components/WebLandingPage";
-import { api, apiBase, ApiError, type UserProfile } from "./src/services/api";
+import { api, apiBase, ApiError, type InboxNotification, type UserProfile } from "./src/services/api";
 import { clearSession, getSession } from "./src/services/session";
+import {
+  requestNotificationPermission,
+  showLocalCommunityNotification,
+} from "./src/services/push";
 import { ThemeProvider, useTheme } from "./src/theme";
 import { usePreferences, type ActivityLog } from "./src/usePreferences";
 import {
@@ -637,6 +641,50 @@ function Moxie() {
   });
   const preferences = usePreferences(currentUser?.id ?? null);
   const scroll = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const globalSeenNotifsRef = useRef<Set<string>>(new Set());
+  const globalFirstNotifRef = useRef(true);
+
+  useEffect(() => {
+    globalSeenNotifsRef.current.clear();
+    globalFirstNotifRef.current = true;
+    if (!currentUser || !apiBase) return;
+    if (!currentUser.notificationsSilent) {
+      void requestNotificationPermission();
+    }
+    let alive = true;
+    const poll = async () => {
+      if (!alive || tab === "Community") return;
+      const saved = await getSession().catch(() => null);
+      if (!saved || !alive) return;
+      try {
+        const res = await api<{
+          unreadCount: number;
+          silent: boolean;
+          notifications: InboxNotification[];
+        }>("/api/notifications", { token: saved });
+        if (!alive) return;
+        if (globalFirstNotifRef.current) {
+          res.notifications.forEach((n) => globalSeenNotifsRef.current.add(n.id));
+          globalFirstNotifRef.current = false;
+        } else {
+          for (const n of res.notifications) {
+            if (!n.isRead && !globalSeenNotifsRef.current.has(n.id)) {
+              globalSeenNotifsRef.current.add(n.id);
+              void showLocalCommunityNotification(n.title, n.body, res.silent);
+            }
+          }
+        }
+      } catch {
+        // Non-fatal background notification polling
+      }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 20000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [currentUser?.id, currentUser?.notificationsSilent, tab]);
 
   useEffect(() => {
     let live = true;

@@ -764,3 +764,218 @@ textarea { min-height: 78px; resize: vertical; }
   .strip-5 { grid-template-columns: 1fr 1fr; }
   .brand-sub { display: none; }
 }
+
+/* Notifications Bell & Drawer */
+.notif-btn { position: relative; }
+.notif-dot {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #e35d6a;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #1e263b;
+}
+.notif-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 58vh;
+  overflow-y: auto;
+  margin-top: 12px;
+}
+.notif-item {
+  width: 100%;
+  text-align: left;
+  border: 1px solid rgba(48, 61, 89, 0.16);
+  background: rgba(255, 255, 255, 0.72);
+  border-radius: 16px;
+  padding: 12px 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+.notif-item.unread {
+  background: #fff;
+  border-color: #303d59;
+  box-shadow: 0 6px 18px rgba(17, 21, 34, 0.08);
+}
+.notif-item:hover { transform: translateY(-1px); }
+.notif-unread-pip {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #303d59;
+  margin-top: 6px;
+  flex: 0 0 auto;
+}
+
+/* Moxie-style Avatar, DOB, Gender inside Admin Profile */
+.avatar-circle {
+  overflow: hidden;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.avatar-circle img,
+.spot-square img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.spot-square {
+  overflow: hidden;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.avatar-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 10px 0;
+  flex-wrap: wrap;
+}
+.preset-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.preset-orb {
+  padding: 2px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background: transparent;
+  cursor: pointer;
+}
+.preset-orb.active { border-color: #303d59; }
+.dob-grid {
+  display: grid;
+  grid-template-columns: 0.8fr 1.2fr 1fr;
+  gap: 8px;
+  margin-top: 6px;
+}
+.gender-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.crop-stage {
+  display: flex;
+  justify-content: center;
+  margin: 12px 0;
+}
+#avatar-crop-canvas {
+  border-radius: 999px;
+  border: 2px solid rgba(48, 61, 89, 0.35);
+  cursor: grab;
+  touch-action: none;
+  background: #111522;
+}
+#avatar-crop-canvas:active { cursor: grabbing; }
+
+/* Guide Moderation Contact Buttons & Verification Chat */
+.mod-contact-row {
+  display: flex;
+  gap: 6px;
+  padding: 0 14px 10px;
+}
+.mod-contact-row .btn {
+  flex: 1;
+  padding: 7px 10px;
+  font-size: 11.5px;
+}
+.chat-modal {
+  display: flex;
+  flex-direction: column;
+  max-height: 88vh;
+}
+.chat-thread {
+  flex: 1;
+  min-height: 220px;
+  max-height: 46vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  margin: 12px 0;
+  border-radius: 18px;
+  background: rgba(17, 21, 34, 0.06);
+  border: 1px solid rgba(48, 61, 89, 0.14);
+}
+.chat-bubble {
+  max-width: 82%;
+  border-radius: 16px;
+  padding: 10px 13px;
+  font-size: 13px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  word-break: break-word;
+}
+.chat-bubble.admin {
+  align-self: flex-end;
+  background: #1e263b;
+  color: #f4f7fc;
+}
+.chat-bubble.user {
+  align-self: flex-start;
+  background: #fff;
+  color: #111522;
+  border: 1px solid rgba(48, 61, 89, 0.16);
+}
+.chat-meta {
+  font-size: 10.5px;
+  opacity: 0.72;
+}
+.chat-att-img {
+  max-width: 240px;
+  max-height: 200px;
+  border-radius: 10px;
+  object-fit: cover;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+.chat-att-doc {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  align-self: flex-start;
+}
+.gc-att-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(48, 61, 89, 0.12);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}

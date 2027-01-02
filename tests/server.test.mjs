@@ -546,3 +546,115 @@ test("companion chatbot detects crisis & exam stress, and typing indicators work
   const cleared = await call("/api/typing?scope=room&targetId=room-test-1", b.token);
   assert.equal(cleared.data.typing.length, 0);
 });
+
+test("admin profile updates, admin notifications, guide direct email & attachment chat work end-to-end", async (t) => {
+  const { call, register, adminLogin } = await fixture(t);
+  const adminToken = await adminLogin();
+
+  // Admin updates profile (DOB, gender, preset avatar, alert mute toggle)
+  const prof = await call(
+    "/api/admin/me",
+    adminToken,
+    {
+      dob: "1998-07-20",
+      gender: "male",
+      avatarUrl: "preset:moon",
+      notificationsSilent: false,
+    },
+    "PATCH",
+  );
+  assert.equal(prof.status, 200);
+  assert.equal(prof.data.admin.dob, "1998-07-20");
+  assert.equal(prof.data.admin.gender, "male");
+  assert.equal(prof.data.admin.avatarUrl, "preset:moon");
+  assert.equal(prof.data.admin.notificationsSilent, false);
+  assert.ok(prof.data.admin.age >= 20);
+
+  // Applicant registers as specialist with credential doc -> triggers admin notification
+  const applicant = await register("Dr. Meera", {
+    email: "meera@moxie.test",
+    role: "specialist",
+    specialty: "Psychologist",
+    licenseNumber: "RCI-7788",
+    docName: "license.png",
+    docMime: "image/png",
+    docData: SAMPLE_DOC,
+  });
+
+  const adminNotifs1 = await call("/api/admin/notifications", adminToken);
+  assert.equal(adminNotifs1.status, 200);
+  assert.ok(adminNotifs1.data.unreadCount >= 1);
+  assert.ok(adminNotifs1.data.notifications.some((n) => n.kind === "guide_application"));
+
+  // Admin emails applicant directly -> logged in Guide chat + user notified
+  const mailRes = await call(
+    `/api/admin/guides/${applicant.user.id}/email`,
+    adminToken,
+    {
+      subject: "Need back side of certificate",
+      body: "Please upload the stamped back page of your license.",
+    },
+  );
+  assert.equal(mailRes.status, 200);
+  assert.equal(mailRes.data.ok, true);
+
+  // Admin sends message with image attachment inside Guide Verification Chat
+  const admMsg = await call(
+    `/api/admin/guides/${applicant.user.id}/messages`,
+    adminToken,
+    {
+      body: "See example of the required stamp format.",
+      attachmentName: "sample.png",
+      attachmentMime: "image/png",
+      attachmentData: SAMPLE_DOC,
+      alsoEmail: false,
+    },
+  );
+  assert.equal(admMsg.status, 201);
+  assert.equal(admMsg.data.message.hasAttachment, true);
+
+  // User reads messages & fetches attachment safely
+  const userMsgs = await call("/api/guide/messages", applicant.token);
+  assert.equal(userMsgs.status, 200);
+  assert.equal(userMsgs.data.messages.length, 2);
+  const attMsg = userMsgs.data.messages.find((m) => m.hasAttachment);
+  assert.ok(attMsg);
+  const userAttRes = await fetch(
+    `${userMsgs.base}/api/guide/messages/${attMsg.id}/attachment`,
+    { headers: { Authorization: `Bearer ${applicant.token}` } },
+  );
+  assert.equal(userAttRes.status, 200);
+  assert.equal(userAttRes.headers.get("content-type"), "image/png");
+
+  // User replies with PDF attachment -> notifies admin
+  const pdfData = "data:application/pdf;base64,JVBERi0xLjQK";
+  const userReply = await call("/api/guide/messages", applicant.token, {
+    body: "Here is my full stamped PDF certificate.",
+    attachmentName: "stamped.pdf",
+    attachmentMime: "application/pdf",
+    attachmentData: pdfData,
+  });
+  assert.equal(userReply.status, 201);
+
+  const adminNotifs2 = await call("/api/admin/notifications", adminToken);
+  assert.ok(adminNotifs2.data.notifications.some((n) => n.kind === "guide_message"));
+
+  // Admin marks all notifications read
+  const readAll = await call("/api/admin/notifications/read", adminToken, { all: true });
+  assert.equal(readAll.status, 200);
+  const adminNotifs3 = await call("/api/admin/notifications", adminToken);
+  assert.equal(adminNotifs3.data.unreadCount, 0);
+
+  // Admin downloads applicant's PDF attachment
+  const admAttRes = await fetch(
+    `${userMsgs.base}/api/admin/guides/${applicant.user.id}/messages/${userReply.data.message.id}/attachment`,
+    { headers: { Authorization: `Bearer ${adminToken}` } },
+  );
+  assert.equal(admAttRes.status, 200);
+  assert.equal(admAttRes.headers.get("content-type"), "application/pdf");
+
+  // User Inbox includes guide_email & guide_message notifications
+  const uNotifs = await call("/api/notifications", applicant.token);
+  assert.ok(uNotifs.data.notifications.some((n) => n.kind === "guide_email"));
+  assert.ok(uNotifs.data.notifications.some((n) => n.kind === "guide_message"));
+});

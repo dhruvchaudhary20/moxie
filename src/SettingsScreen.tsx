@@ -36,7 +36,7 @@ import { useTheme } from "./theme";
 import { Button, cardShadow, Icon, serif, useLayout } from "./ui";
 
 const NOTIF_SILENT_KEY = "moxie.notifications.silent.v1";
-const APP_VERSION = "1.6.1";
+const APP_VERSION = "1.6.2";
 const RELEASES_URL = "https://github.com/dhruvchaudhary20/moxie/releases/latest";
 const RELEASES_API = "https://api.github.com/repos/dhruvchaudhary20/moxie/releases/latest";
 const WEBSITE_URL = "https://moxie-web.onrender.com";

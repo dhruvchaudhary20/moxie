@@ -1,6 +1,12 @@
 package com.moxie.admin;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -14,6 +20,7 @@ import android.os.CancellationSignal;
 import android.view.View;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -23,15 +30,27 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 public class MainActivity extends Activity {
+    private static final String ADMIN_HOST = "moxie-api-otep.onrender.com";
     private static final String ADMIN_URL = "https://moxie-api-otep.onrender.com/admin";
+    private static final String CHANNEL_ID = "moxie_admin_alerts";
+    private static final int REQ_FILE_CHOOSER = 1001;
+    private static final int REQ_NOTIF_PERM = 1002;
+    private static final AtomicInteger NOTIF_SEQ = new AtomicInteger(100);
+
     private WebView webView;
     private ProgressBar spinner;
     private CancellationSignal bioCancel;
+    private ValueCallback<Uri[]> fileCallback;
+    private String pendingTab;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        ensureNotificationChannel();
+        captureTabExtra(getIntent());
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#111522"));
@@ -46,7 +65,7 @@ public class MainActivity extends Activity {
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
         settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(false);
+        settings.setAllowContentAccess(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setSupportZoom(false);
 
@@ -64,6 +83,31 @@ public class MainActivity extends Activity {
             public void onProgressChanged(WebView view, int newProgress) {
                 spinner.setVisibility(newProgress >= 92 ? View.GONE : View.VISIBLE);
             }
+
+            @Override
+            public boolean onShowFileChooser(
+                    WebView view,
+                    ValueCallback<Uri[]> filePathCallback,
+                    FileChooserParams fileChooserParams
+            ) {
+                if (fileCallback != null) {
+                    fileCallback.onReceiveValue(null);
+                    fileCallback = null;
+                }
+                fileCallback = filePathCallback;
+                Intent intent;
+                try {
+                    intent = fileChooserParams != null
+                            ? fileChooserParams.createIntent()
+                            : new Intent(Intent.ACTION_GET_CONTENT).setType("*/*");
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    startActivityForResult(intent, REQ_FILE_CHOOSER);
+                    return true;
+                } catch (ActivityNotFoundException e) {
+                    fileCallback = null;
+                    return false;
+                }
+            }
         });
 
         webView.setWebViewClient(new WebViewClient() {
@@ -71,13 +115,18 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 String host = uri.getHost();
-                if (host != null && host.equalsIgnoreCase("moxie-api-otep.onrender.com")) {
+                if (host != null && host.equalsIgnoreCase(ADMIN_HOST)) {
                     return false;
                 }
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, uri));
                 } catch (Exception ignored) {}
                 return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                flushPendingTab();
             }
 
             @Override
@@ -114,13 +163,104 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void notifyBioResult(final boolean ok) {
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureTabExtra(intent);
+        flushPendingTab();
+    }
+
+    private void captureTabExtra(Intent intent) {
+        if (intent == null) return;
+        String t = intent.getStringExtra("moxie_tab");
+        if (t != null && t.matches("[a-z]+")) {
+            pendingTab = t;
+        }
+    }
+
+    private void flushPendingTab() {
+        if (pendingTab == null || webView == null) return;
+        final String tab = pendingTab;
+        pendingTab = null;
+        webView.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (webView != null) {
+                    webView.evaluateJavascript(
+                            "window.__moxieAdminOpenTab && window.__moxieAdminOpenTab(" + jsQuote(tab) + ")",
+                            null
+                    );
+                }
+            }
+        }, 350);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_FILE_CHOOSER && fileCallback != null) {
+            Uri[] results = null;
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                if (data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+                    int n = data.getClipData().getItemCount();
+                    results = new Uri[n];
+                    for (int i = 0; i < n; i++) {
+                        results[i] = data.getClipData().getItemAt(i).getUri();
+                    }
+                } else if (data.getData() != null) {
+                    results = new Uri[]{ data.getData() };
+                }
+            }
+            fileCallback.onReceiveValue(results);
+            fileCallback = null;
+        }
+    }
+
+    private void ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm == null) return;
+            NotificationChannel ch = new NotificationChannel(
+                    CHANNEL_ID,
+                    "Moxie Admin Alerts",
+                    NotificationManager.IMPORTANCE_DEFAULT
+            );
+            ch.setDescription("New Guide applications, verification replies, support tickets, and reports");
+            nm.createNotificationChannel(ch);
+        }
+    }
+
+    private boolean isTrustedPage() {
+        if (webView == null) return false;
+        String url = webView.getUrl();
+        if (url == null) return false;
+        try {
+            Uri uri = Uri.parse(url);
+            return "https".equalsIgnoreCase(uri.getScheme())
+                    && ADMIN_HOST.equalsIgnoreCase(uri.getHost());
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static String jsQuote(String s) {
+        if (s == null) return "''";
+        return "'" + s
+                .replace("\\", "\\\\")
+                .replace("'", "\\'")
+                .replace("\n", " ")
+                .replace("\r", " ") + "'";
+    }
+
+    private void notifyBioResult(final boolean ok, final String message) {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
                 if (webView != null) {
                     webView.evaluateJavascript(
-                            "window.__moxieAdminBioResult && window.__moxieAdminBioResult(" + ok + ")",
+                            "window.__moxieAdminBioResult && window.__moxieAdminBioResult("
+                                    + ok + ", " + jsQuote(message) + ")",
                             null
                     );
                 }
@@ -128,51 +268,123 @@ public class MainActivity extends Activity {
         });
     }
 
-    @SuppressWarnings("deprecation")
-    private boolean canUseFingerprint() {
+    private String biometricStatus() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-            return false;
+            return "unavailable";
         }
         try {
-            if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)) {
-                return false;
-            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 BiometricManager bm = getSystemService(BiometricManager.class);
-                if (bm == null) return false;
-                return bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-                        == BiometricManager.BIOMETRIC_SUCCESS;
+                if (bm == null) return "unavailable";
+                int code = bm.canAuthenticate(
+                        BiometricManager.Authenticators.BIOMETRIC_STRONG
+                                | BiometricManager.Authenticators.BIOMETRIC_WEAK
+                );
+                if (code == BiometricManager.BIOMETRIC_SUCCESS) return "ready";
+                if (code == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED) return "not_enrolled";
+                if (code == BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE) return "no_hardware";
+                return "unavailable";
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 BiometricManager bm = getSystemService(BiometricManager.class);
-                if (bm == null) return false;
-                return bm.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS;
+                if (bm == null) return "unavailable";
+                int code = bm.canAuthenticate();
+                if (code == BiometricManager.BIOMETRIC_SUCCESS) return "ready";
+                if (code == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED) return "not_enrolled";
+                if (code == BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE) return "no_hardware";
+                return "unavailable";
             }
-            return true;
+            return getPackageManager().hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+                    ? "ready"
+                    : "no_hardware";
         } catch (Exception ignored) {
-            return false;
+            return "unavailable";
         }
     }
 
     private class AdminNativeBridge {
         @JavascriptInterface
         public boolean hasFingerprint() {
-            return canUseFingerprint();
+            return "ready".equals(biometricStatus());
+        }
+
+        @JavascriptInterface
+        public String getBiometricStatus() {
+            return biometricStatus();
+        }
+
+        @JavascriptInterface
+        public void requestNotificationPermission() {
+            if (Build.VERSION.SDK_INT >= 33) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                                != PackageManager.PERMISSION_GRANTED) {
+                            requestPermissions(
+                                    new String[]{ Manifest.permission.POST_NOTIFICATIONS },
+                                    REQ_NOTIF_PERM
+                            );
+                        }
+                    }
+                });
+            }
+        }
+
+        @JavascriptInterface
+        public void showNotification(final String title, final String body, final String tab) {
+            if (!isTrustedPage()) return;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (Build.VERSION.SDK_INT >= 33
+                            && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                            != PackageManager.PERMISSION_GRANTED) {
+                        return;
+                    }
+                    ensureNotificationChannel();
+                    NotificationManager nm = getSystemService(NotificationManager.class);
+                    if (nm == null) return;
+                    Intent open = new Intent(MainActivity.this, MainActivity.class);
+                    open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    if (tab != null && tab.matches("[a-z]+")) {
+                        open.putExtra("moxie_tab", tab);
+                    }
+                    int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        piFlags |= PendingIntent.FLAG_IMMUTABLE;
+                    }
+                    PendingIntent pi = PendingIntent.getActivity(MainActivity.this, NOTIF_SEQ.get(), open, piFlags);
+                    Notification.Builder nb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                            ? new Notification.Builder(MainActivity.this, CHANNEL_ID)
+                            : new Notification.Builder(MainActivity.this);
+                    nb.setSmallIcon(R.mipmap.ic_launcher)
+                            .setContentTitle(title != null ? title : "Moxie Admin")
+                            .setContentText(body != null ? body : "")
+                            .setAutoCancel(true)
+                            .setContentIntent(pi);
+                    nm.notify(NOTIF_SEQ.incrementAndGet(), nb.build());
+                }
+            });
         }
 
         @JavascriptInterface
         public void promptFingerprint() {
-            runOnUiThread(new Runnable() {
+            if (webView == null) return;
+            webView.postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    if (webView == null) return;
-                    String url = webView.getUrl();
-                    if (url == null || !url.startsWith(ADMIN_URL)) {
-                        notifyBioResult(false);
+                    if (isFinishing() || isDestroyed() || webView == null) return;
+                    if (!isTrustedPage()) {
+                        notifyBioResult(false, "Biometrics unavailable on this page.");
                         return;
                     }
-                    if (!canUseFingerprint() || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-                        notifyBioResult(false);
+                    String status = biometricStatus();
+                    if (!"ready".equals(status) || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                        String msg = "not_enrolled".equals(status)
+                                ? "No fingerprint enrolled in Android Settings."
+                                : "Biometric unlock is unavailable on this device.";
+                        notifyBioResult(false, msg);
                         return;
                     }
                     try {
@@ -180,25 +392,33 @@ public class MainActivity extends Activity {
                             bioCancel.cancel();
                         }
                         bioCancel = new CancellationSignal();
-                        BiometricPrompt prompt = new BiometricPrompt.Builder(MainActivity.this)
+                        BiometricPrompt.Builder builder = new BiometricPrompt.Builder(MainActivity.this)
                                 .setTitle("Unlock Moxie Admin")
                                 .setSubtitle("Confirm your fingerprint to continue")
                                 .setNegativeButton("Use passcode", getMainExecutor(), new DialogInterface.OnClickListener() {
                                     @Override
                                     public void onClick(DialogInterface dialog, int which) {
-                                        notifyBioResult(false);
+                                        notifyBioResult(false, "");
                                     }
-                                })
-                                .build();
+                                });
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            builder.setAllowedAuthenticators(
+                                    BiometricManager.Authenticators.BIOMETRIC_STRONG
+                                            | BiometricManager.Authenticators.BIOMETRIC_WEAK
+                            );
+                        }
+                        BiometricPrompt prompt = builder.build();
                         prompt.authenticate(bioCancel, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
                             @Override
                             public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
-                                notifyBioResult(true);
+                                notifyBioResult(true, "");
                             }
 
                             @Override
                             public void onAuthenticationError(int errorCode, CharSequence errString) {
-                                notifyBioResult(false);
+                                boolean cancelled = errorCode == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED
+                                        || errorCode == BiometricPrompt.BIOMETRIC_ERROR_CANCELED;
+                                notifyBioResult(false, cancelled ? "" : (errString != null ? errString.toString() : "Biometric error"));
                             }
 
                             @Override
@@ -206,11 +426,11 @@ public class MainActivity extends Activity {
                                 // Keep prompt open for retry
                             }
                         });
-                    } catch (Exception ignored) {
-                        notifyBioResult(false);
+                    } catch (Exception ex) {
+                        notifyBioResult(false, "Could not start fingerprint prompt.");
                     }
                 }
-            });
+            }, 260);
         }
     }
 

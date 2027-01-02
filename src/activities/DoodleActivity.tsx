@@ -12,7 +12,7 @@ import {
 import Svg, { Circle, Path } from "react-native-svg";
 import { useTheme } from "../theme";
 import { Button, cardShadow, Icon } from "../ui";
-import { pointsToSvgPath, polylineLength, type Point } from "./helpers";
+import { clampPoint, pointsToSvgPath, polylineLength, type Point } from "./helpers";
 import type { ActivityViewProps } from "./types";
 
 const PRESET_LIGHT = ["#2E241E", "#C8674B", "#7E834B", "#4E6B82", "#CE9334", "#75526B"];
@@ -49,15 +49,57 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
 }
 
-function getPoint(evt: GestureResponderEvent): Point {
+function getRelativePagePoint(
+  evt: GestureResponderEvent,
+  origin: Point | null,
+  width: number,
+  height: number,
+): Point {
   const ne = evt.nativeEvent as GestureResponderEvent["nativeEvent"] & {
     offsetX?: number;
     offsetY?: number;
+    pageX?: number;
+    pageY?: number;
   };
-  if (typeof ne.offsetX === "number" && typeof ne.offsetY === "number") {
-    return { x: ne.offsetX, y: ne.offsetY };
+  if (
+    origin &&
+    typeof ne.pageX === "number" &&
+    Number.isFinite(ne.pageX) &&
+    typeof ne.pageY === "number" &&
+    Number.isFinite(ne.pageY)
+  ) {
+    return clampPoint(ne.pageX - origin.x, ne.pageY - origin.y, width, height);
   }
-  return { x: ne.locationX, y: ne.locationY };
+  if (typeof ne.offsetX === "number" && typeof ne.offsetY === "number") {
+    return clampPoint(ne.offsetX, ne.offsetY, width, height);
+  }
+  return clampPoint(ne.locationX ?? 0, ne.locationY ?? 0, width, height);
+}
+
+function calibrateOriginFromGrant(
+  evt: GestureResponderEvent,
+  fallback: Point | null,
+  width: number,
+  height: number,
+): Point | null {
+  const ne = evt.nativeEvent;
+  if (
+    typeof ne.pageX === "number" &&
+    Number.isFinite(ne.pageX) &&
+    typeof ne.pageY === "number" &&
+    Number.isFinite(ne.pageY) &&
+    typeof ne.locationX === "number" &&
+    Number.isFinite(ne.locationX) &&
+    typeof ne.locationY === "number" &&
+    Number.isFinite(ne.locationY) &&
+    ne.locationX >= -2 &&
+    ne.locationY >= -2 &&
+    (width <= 0 || ne.locationX <= width + 2) &&
+    (height <= 0 || ne.locationY <= height + 2)
+  ) {
+    return { x: ne.pageX - ne.locationX, y: ne.pageY - ne.locationY };
+  }
+  return fallback;
 }
 
 function slicePath(cx: number, cy: number, rOuter: number, rInner: number, startDeg: number, endDeg: number) {
@@ -88,6 +130,7 @@ function ColorWheel({
   const [lightness, setLightness] = useState(52);
   const [wheelHandlers, setWheelHandlers] = useState<GestureResponderHandlers>({});
   const wheelRef = useRef<React.ElementRef<typeof View>>(null);
+  const wheelOriginRef = useRef<Point | null>(null);
   const lightnessRef = useRef(lightness);
   const onSelectRef = useRef(onSelect);
   useEffect(() => {
@@ -96,6 +139,14 @@ function ColorWheel({
   useEffect(() => {
     onSelectRef.current = onSelect;
   }, [onSelect]);
+
+  const measureWheel = () => {
+    wheelRef.current?.measureInWindow?.((x, y) => {
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        wheelOriginRef.current = { x, y };
+      }
+    });
+  };
 
   const segments = useMemo(
     () =>
@@ -108,7 +159,7 @@ function ColorWheel({
   );
 
   useEffect(() => {
-    const pickHue = (evt: GestureResponderEvent) => {
+    const pickHue = (evt: GestureResponderEvent, isGrant: boolean) => {
       let lx = 0;
       let ly = 0;
       if (Platform.OS === "web") {
@@ -124,15 +175,32 @@ function ColorWheel({
           typeof ne.clientY === "number"
         ) {
           const rect = node.getBoundingClientRect();
-          lx = ne.clientX - rect.left;
-          ly = ne.clientY - rect.top;
+          const pt = clampPoint(ne.clientX - rect.left, ne.clientY - rect.top, rect.width, rect.height);
+          lx = pt.x;
+          ly = pt.y;
         } else {
-          const pt = getPoint(evt);
+          if (isGrant) {
+            wheelOriginRef.current = calibrateOriginFromGrant(
+              evt,
+              wheelOriginRef.current,
+              WHEEL_SIZE,
+              WHEEL_SIZE,
+            );
+          }
+          const pt = getRelativePagePoint(evt, wheelOriginRef.current, WHEEL_SIZE, WHEEL_SIZE);
           lx = pt.x;
           ly = pt.y;
         }
       } else {
-        const pt = getPoint(evt);
+        if (isGrant) {
+          wheelOriginRef.current = calibrateOriginFromGrant(
+            evt,
+            wheelOriginRef.current,
+            WHEEL_SIZE,
+            WHEEL_SIZE,
+          );
+        }
+        const pt = getRelativePagePoint(evt, wheelOriginRef.current, WHEEL_SIZE, WHEEL_SIZE);
         lx = pt.x;
         ly = pt.y;
       }
@@ -146,8 +214,9 @@ function ColorWheel({
     const responder = PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: pickHue,
-      onPanResponderMove: pickHue,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (evt) => pickHue(evt, true),
+      onPanResponderMove: (evt) => pickHue(evt, false),
     });
     setWheelHandlers(responder.panHandlers);
   }, []);
@@ -168,6 +237,8 @@ function ColorWheel({
       <View style={s.wheelRow}>
         <View
           ref={wheelRef}
+          collapsable={false}
+          onLayout={measureWheel}
           style={[
             { width: WHEEL_SIZE, height: WHEEL_SIZE },
             Platform.OS === "web"
@@ -240,11 +311,39 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
   const [panHandlers, setPanHandlers] = useState<GestureResponderHandlers>({});
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const canvasRef = useRef<React.ElementRef<typeof View>>(null);
+  const canvasRectRef = useRef<{ x: number; y: number; width: number; height: number }>({
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+  });
+  const strokeOriginRef = useRef<Point | null>(null);
 
   const colorRef = useRef(strokeColor);
   const eraserRef = useRef(eraserMode);
   const widthRef = useRef(eraserMode ? eraserSize : brushSize);
   const activePointsRef = useRef<Point[]>([]);
+
+  const measureCanvas = () => {
+    canvasRef.current?.measureInWindow?.((x, y, width, height) => {
+      if (
+        Number.isFinite(x) &&
+        Number.isFinite(y) &&
+        Number.isFinite(width) &&
+        Number.isFinite(height) &&
+        width > 0 &&
+        height > 0
+      ) {
+        canvasRectRef.current = { x, y, width, height };
+        setCanvasSize((prev) =>
+          Math.abs(prev.width - width) < 0.5 &&
+          Math.abs(prev.height - height) < 0.5
+            ? prev
+            : { width, height },
+        );
+      }
+    });
+  };
 
   useEffect(() => {
     colorRef.current = strokeColor;
@@ -257,7 +356,7 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
   }, [eraserMode, eraserSize, brushSize]);
 
   useEffect(() => {
-    const readCanvasPoint = (evt: GestureResponderEvent): Point => {
+    const readCanvasPoint = (evt: GestureResponderEvent, isGrant: boolean): Point => {
       if (Platform.OS === "web") {
         const node = canvasRef.current as unknown as HTMLElement | null;
         const ne = evt.nativeEvent as GestureResponderEvent["nativeEvent"] & {
@@ -271,13 +370,35 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
           typeof ne.clientY === "number"
         ) {
           const rect = node.getBoundingClientRect();
-          return {
-            x: Math.max(0, Math.min(rect.width, ne.clientX - rect.left)),
-            y: Math.max(0, Math.min(rect.height, ne.clientY - rect.top)),
+          canvasRectRef.current = {
+            x: rect.left,
+            y: rect.top,
+            width: rect.width,
+            height: rect.height,
           };
+          return clampPoint(
+            ne.clientX - rect.left,
+            ne.clientY - rect.top,
+            rect.width,
+            rect.height,
+          );
         }
       }
-      return getPoint(evt);
+      const rect = canvasRectRef.current;
+      if (isGrant) {
+        const fallback =
+          rect.width > 0 && rect.height > 0 ? { x: rect.x, y: rect.y } : null;
+        strokeOriginRef.current = calibrateOriginFromGrant(
+          evt,
+          fallback,
+          rect.width,
+          rect.height,
+        );
+      }
+      const origin =
+        strokeOriginRef.current ??
+        (rect.width > 0 && rect.height > 0 ? { x: rect.x, y: rect.y } : null);
+      return getRelativePagePoint(evt, origin, rect.width, rect.height);
     };
 
     const commitStroke = () => {
@@ -296,6 +417,7 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
         ]);
       }
       activePointsRef.current = [];
+      strokeOriginRef.current = null;
       setActivePoints([]);
     };
 
@@ -304,12 +426,14 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
       onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (evt) => {
-        const pt = readCanvasPoint(evt);
+        // Refresh window measurement lazily alongside exact grant-time origin calibration
+        measureCanvas();
+        const pt = readCanvasPoint(evt, true);
         activePointsRef.current = [pt];
         setActivePoints([pt]);
       },
       onPanResponderMove: (evt) => {
-        const pt = readCanvasPoint(evt);
+        const pt = readCanvasPoint(evt, false);
         const next = [...activePointsRef.current, pt];
         activePointsRef.current = next;
         setActivePoints(next);
@@ -347,16 +471,23 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
 
         <View
           ref={canvasRef}
+          collapsable={false}
           accessibilityLabel="Drawing canvas"
           onLayout={(e) => {
             const { width, height } = e.nativeEvent.layout;
             if (width > 0 && height > 0) {
+              canvasRectRef.current = {
+                ...canvasRectRef.current,
+                width,
+                height,
+              };
               setCanvasSize((prev) =>
                 Math.abs(prev.width - width) < 0.5 &&
                 Math.abs(prev.height - height) < 0.5
                   ? prev
                   : { width, height },
               );
+              measureCanvas();
             }
           }}
           style={[

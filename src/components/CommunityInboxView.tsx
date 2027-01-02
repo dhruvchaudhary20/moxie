@@ -6,13 +6,18 @@ import { Button, cardShadow, Icon } from "../ui";
 
 const ICON_BY_KIND: Record<string, React.ComponentProps<typeof Icon>["name"]> = {
   circle_join: "users",
+  circle_guide: "book-open",
   circle_message: "message-circle",
   room_join: "hash",
+  room_message: "message-square",
   peer_invite: "user-plus",
   peer_accepted: "user-check",
   peer_message: "message-square",
   guide_review: "award",
+  guide_email: "mail",
+  guide_message: "file-text",
   support_reply: "help-circle",
+  security: "shield",
 };
 
 export function CommunityInboxView({

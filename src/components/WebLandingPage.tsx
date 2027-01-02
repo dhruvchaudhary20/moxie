@@ -166,7 +166,7 @@ export function WebLandingPage({ onEnter }: { onEnter: () => void }) {
           >
             <View style={{ flex: 1, gap: 6 }}>
               <Text style={[s.badgeText, { color: palette.accent }]}>
-                ANDROID APP · V1.6.1
+                ANDROID APP · V1.6.2
               </Text>
               <Text style={[s.featTitle, { color: palette.ink, fontSize: 23 }]}>
                 Carry Moxie in your pocket.
@@ -188,7 +188,7 @@ export function WebLandingPage({ onEnter }: { onEnter: () => void }) {
         {/* Footer */}
         <View style={[s.footer, { borderTopColor: palette.border }]}>
           <Text style={{ fontSize: 12, color: palette.muted }}>
-            Moxie v1.6.1 · Grounded everyday wellness
+            Moxie v1.6.2 · Grounded everyday wellness
           </Text>
           <View style={{ flexDirection: "row", gap: 16 }}>
             <Pressable onPress={onEnter}>

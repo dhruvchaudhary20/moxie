@@ -156,6 +156,37 @@ const validateDocUpload = (docData, docMime, docName) => {
   return { docData: trimmed, docMime: cleanMime, docName: cleanName };
 };
 
+const ALLOWED_ATTACHMENT_DATA_RE =
+  /^data:(application\/pdf|text\/plain|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|image\/(png|jpeg|jpg|webp|gif));base64,/i;
+
+const validateAttachmentUpload = (dataUrl, mime, name) => {
+  if (!dataUrl) return null;
+  if (typeof dataUrl !== "string") fail(400, "Invalid attachment.");
+  const trimmed = dataUrl.trim();
+  if (!ALLOWED_ATTACHMENT_DATA_RE.test(trimmed)) {
+    fail(
+      400,
+      "Attachment must be an image (JPG/PNG/WebP/GIF), PDF, TXT, or Word document.",
+    );
+  }
+  if (trimmed.length > MAX_MEDIA_DATA_BYTES) {
+    fail(413, "Attachment is too large (max ~3.5 MB).");
+  }
+  const cleanMime =
+    typeof mime === "string" && mime.trim()
+      ? mime.trim().slice(0, 100)
+      : trimmed.slice(5, trimmed.indexOf(";"));
+  const cleanName =
+    typeof name === "string" && name.trim()
+      ? name.trim().replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 120)
+      : cleanMime.includes("pdf")
+        ? "document.pdf"
+        : cleanMime.startsWith("image/")
+          ? "image.jpg"
+          : "attachment.bin";
+  return { attachmentData: trimmed, attachmentMime: cleanMime, attachmentName: cleanName };
+};
+
 const normalizeTags = (value) => {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) fail(400, "Tags must be a list.");
@@ -423,6 +454,30 @@ export function createApi({
         consumed INTEGER NOT NULL DEFAULT 0,
         created INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS admin_notifications(
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        link_tab TEXT,
+        ref_id TEXT,
+        is_read INTEGER NOT NULL DEFAULT 0,
+        created INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS guide_messages(
+        id TEXT PRIMARY KEY,
+        application_id TEXT NOT NULL REFERENCES guide_applications(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        sender_role TEXT NOT NULL,
+        sender_name TEXT NOT NULL,
+        body TEXT NOT NULL,
+        attachment_name TEXT,
+        attachment_mime TEXT,
+        attachment_data TEXT,
+        created INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS guide_messages_user_idx ON guide_messages(user_id,created);
+      CREATE INDEX IF NOT EXISTS admin_notif_idx ON admin_notifications(created);
     `);
 
     const existingAdmins = await db.one("SELECT COUNT(*) AS c FROM admins");
@@ -440,6 +495,10 @@ export function createApi({
 
     await ensureColumn("circle_guides", "kind", "TEXT NOT NULL DEFAULT 'guidance'");
     await ensureColumn("admins", "must_change_password", "INTEGER NOT NULL DEFAULT 0");
+    await ensureColumn("admins", "dob", "TEXT");
+    await ensureColumn("admins", "gender", "TEXT");
+    await ensureColumn("admins", "avatar_url", "TEXT");
+    await ensureColumn("admins", "notifications_silent", "INTEGER NOT NULL DEFAULT 0");
     await ensureColumn("circle_guides", "media_url", "TEXT");
     await ensureColumn("circle_guides", "media_mime", "TEXT");
     await ensureColumn("circle_guides", "keywords", "TEXT");
@@ -501,6 +560,29 @@ export function createApi({
       }
     } catch {
       // Notifications must never break primary user actions.
+    }
+  };
+
+  const notifyAdmins = async ({
+    kind,
+    title,
+    body: msgBody,
+    linkTab = "overview",
+    refId = null,
+  }) => {
+    try {
+      await run(
+        "INSERT INTO admin_notifications(id,kind,title,body,link_tab,ref_id,is_read,created) VALUES(?,?,?,?,?,?,0,?)",
+        randomUUID(),
+        String(kind || "info").slice(0, 40),
+        String(title || "Moxie Alert").slice(0, 140),
+        String(msgBody || "").slice(0, 400),
+        linkTab ? String(linkTab).slice(0, 40) : null,
+        refId ? String(refId).slice(0, 80) : null,
+        clock(),
+      );
+    } catch {
+      // Non-fatal
     }
   };
 
@@ -856,8 +938,12 @@ export function createApi({
     clock,
     fail,
     limit,
-    readJson: (req) => body(req, 65536),
+    readJson: (req, max = 65536) => body(req, max),
     notifyUser,
+    notifyAdmins,
+    validateAvatarUrl,
+    validateAttachmentUpload,
+    computeAgeFromDob,
     hashPassword,
     verifyPassword,
     sendEmail,
@@ -916,7 +1002,7 @@ export function createApi({
       const path = url.pathname;
 
       if (path === "/api/health" && req.method === "GET")
-        return send(200, { ok: true, app: "moxie", version: "1.6.1", storage: db.kind });
+        return send(200, { ok: true, app: "moxie", version: "1.6.2", storage: db.kind });
 
       await ready;
 
@@ -1065,7 +1151,22 @@ export function createApi({
             kind: "guide_review",
             title: "Guide application submitted",
             body: "Your credentials are pending manual review. You can use regular Moxie features while we verify your ID.",
-            refType: "guide",
+            refType: "guide_chat",
+            refId: id,
+          });
+          await notifyAdmins({
+            kind: "guide_application",
+            title: "New Guide Application",
+            body: `${name} applied as ${specialty || "Specialist"} (${licenseNumber || "pending ID"}).`,
+            linkTab: "guides",
+            refId: id,
+          });
+        } else {
+          await notifyAdmins({
+            kind: "new_user",
+            title: "New User Registered",
+            body: `${name} joined Moxie (${role}).`,
+            linkTab: "users",
             refId: id,
           });
         }
@@ -1160,6 +1261,13 @@ export function createApi({
           user.id,
         );
         await run("DELETE FROM sessions WHERE user_id=?", user.id);
+        await notifyUser(user.id, {
+          kind: "security",
+          title: "Password updated",
+          body: "Your Moxie password was reset. If this wasn't you, contact support immediately.",
+          refType: "security",
+          refId: user.id,
+        });
         return send(200, { reset: true });
       }
 
@@ -1370,6 +1478,13 @@ export function createApi({
             : "UPDATE users SET email_verified=1 WHERE id=?",
           user.id,
         );
+        await notifyUser(user.id, {
+          kind: "security",
+          title: "Email verified",
+          body: "Your email address is now verified for account recovery and updates.",
+          refType: "security",
+          refId: user.id,
+        });
         return send(
           200,
           meUser(await one("SELECT * FROM users WHERE id=?", user.id)),
@@ -1440,13 +1555,146 @@ export function createApi({
           kind: "guide_review",
           title: "Guide application submitted",
           body: "An admin will review your uploaded credential document shortly.",
-          refType: "guide",
+          refType: "guide_chat",
+          refId: user.id,
+        });
+        await notifyAdmins({
+          kind: "guide_application",
+          title: "Guide Credential Uploaded",
+          body: `${fullName} (${specialty}) submitted credentials for verification.`,
+          linkTab: "guides",
           refId: user.id,
         });
         return send(
           201,
           meUser(await one("SELECT * FROM users WHERE id=?", user.id)),
         );
+      }
+
+      // --- User ↔ Admin Guide Verification Chat (with image & doc attachments) ---
+      if (path === "/api/guide/messages" && req.method === "GET") {
+        const appRow = await one(
+          "SELECT id, full_name, specialty, license_number, status, admin_note, doc_name, submitted_at, reviewed_at FROM guide_applications WHERE user_id=?",
+          user.id,
+        );
+        if (!appRow) {
+          return send(200, { application: null, messages: [] });
+        }
+        const rows = await all(
+          `SELECT id, sender_role, sender_name, body, attachment_name, attachment_mime, created,
+                  CASE WHEN attachment_data IS NOT NULL AND attachment_data != '' THEN 1 ELSE 0 END AS has_attachment
+           FROM guide_messages WHERE user_id=? ORDER BY created ASC LIMIT 200`,
+          user.id,
+        );
+        return send(200, {
+          application: {
+            id: appRow.id,
+            fullName: appRow.full_name,
+            specialty: appRow.specialty,
+            licenseNumber: appRow.license_number,
+            status: appRow.status,
+            adminNote: appRow.admin_note,
+            docName: appRow.doc_name,
+            submittedAt: appRow.submitted_at,
+            reviewedAt: appRow.reviewed_at,
+          },
+          messages: rows.map((m) => ({
+            id: m.id,
+            senderRole: m.sender_role,
+            senderName: m.sender_name,
+            body: m.body,
+            hasAttachment: Boolean(m.has_attachment),
+            attachmentName: m.attachment_name || null,
+            attachmentMime: m.attachment_mime || null,
+            created: m.created,
+          })),
+        });
+      }
+
+      if (path === "/api/guide/messages" && req.method === "POST") {
+        limit(`guideMsg:${user.id}`, 30, 3600000);
+        const appRow = await one(
+          "SELECT id, full_name, status FROM guide_applications WHERE user_id=?",
+          user.id,
+        );
+        if (!appRow)
+          fail(404, "Submit a Guide application before messaging the review team.");
+        const data = await body(req, 6_000_000);
+        const att = data.attachmentData
+          ? validateAttachmentUpload(
+              data.attachmentData,
+              data.attachmentMime,
+              data.attachmentName,
+            )
+          : null;
+        const msgText =
+          typeof data.body === "string" ? data.body.trim().slice(0, 2000) : "";
+        if (!msgText && !att)
+          fail(400, "Enter a message or attach an image/document.");
+        const id = randomUUID();
+        const now = clock();
+        await run(
+          `INSERT INTO guide_messages(
+             id,application_id,user_id,sender_role,sender_name,body,attachment_name,attachment_mime,attachment_data,created
+           ) VALUES(?,?,?,'user',?,?,?,?,?,?)`,
+          id,
+          appRow.id,
+          user.id,
+          user.name,
+          msgText || (att ? `Attached ${att.attachmentName}` : ""),
+          att?.attachmentName || null,
+          att?.attachmentMime || null,
+          att?.attachmentData || null,
+          now,
+        );
+        await notifyAdmins({
+          kind: "guide_message",
+          title: `Guide chat reply: ${appRow.full_name}`,
+          body: (msgText || `Sent attachment: ${att?.attachmentName || "file"}`).slice(0, 180),
+          linkTab: "guides",
+          refId: user.id,
+        });
+        return send(201, {
+          message: {
+            id,
+            senderRole: "user",
+            senderName: user.name,
+            body: msgText || (att ? `Attached ${att.attachmentName}` : ""),
+            hasAttachment: Boolean(att),
+            attachmentName: att?.attachmentName || null,
+            attachmentMime: att?.attachmentMime || null,
+            created: now,
+          },
+        });
+      }
+
+      const userGuideAttMatch = path.match(
+        /^\/api\/guide\/messages\/([a-f0-9-]{36})\/attachment$/,
+      );
+      if (userGuideAttMatch && req.method === "GET") {
+        const msg = await one(
+          "SELECT attachment_name, attachment_mime, attachment_data FROM guide_messages WHERE id=? AND user_id=?",
+          userGuideAttMatch[1],
+          user.id,
+        );
+        if (!msg || !msg.attachment_data) fail(404, "Attachment not found.");
+        const raw = String(msg.attachment_data);
+        const comma = raw.indexOf(",");
+        const buf = Buffer.from(comma >= 0 ? raw.slice(comma + 1) : raw, "base64");
+        const mime = msg.attachment_mime || "application/octet-stream";
+        const disp =
+          mime.startsWith("image/") || mime === "application/pdf"
+            ? "inline"
+            : "attachment";
+        const safeName = String(msg.attachment_name || "attachment").replace(
+          /[^a-zA-Z0-9._-]/g,
+          "_",
+        );
+        res.setHeader("Content-Type", mime);
+        res.setHeader("Content-Disposition", `${disp}; filename="${safeName}"`);
+        res.writeHead(200);
+        res.end(buf);
+        return;
       }
 
       if (path === "/api/me" && req.method === "DELETE") {
@@ -1574,6 +1822,13 @@ export function createApi({
           now,
           now,
         );
+        await notifyAdmins({
+          kind: "support_ticket",
+          title: `New Support Ticket: ${subject}`,
+          body: `${user.name} (${category}): ${msgBody.slice(0, 140)}`,
+          linkTab: "tickets",
+          refId: id,
+        });
         return send(201, { id, status: "open" });
       }
 
@@ -1906,15 +2161,25 @@ export function createApi({
           ))
         )
           fail(403, "No connection with this person.");
-        if (path === "/api/reports")
+        if (path === "/api/reports") {
+          const reason = text(data.reason, 500, "Report reason");
+          const repId = randomUUID();
           await run(
             "INSERT INTO reports VALUES(?,?,?,?,?)",
-            randomUUID(),
+            repId,
             user.id,
             id,
-            text(data.reason, 500, "Report reason"),
+            reason,
             clock(),
           );
+          await notifyAdmins({
+            kind: "report",
+            title: "Safety Report Submitted",
+            body: `${user.name} reported a connection: ${reason.slice(0, 120)}`,
+            linkTab: "reports",
+            refId: repId,
+          });
+        }
         await run("INSERT OR IGNORE INTO blocks VALUES(?,?)", user.id, id);
         return send(200, { blocked: true, reported: path === "/api/reports" });
       }
@@ -2115,6 +2380,20 @@ export function createApi({
             pinned,
             now,
           );
+          const circleMembers = await all(
+            "SELECT user_id FROM circle_members WHERE circle_id=? AND user_id!=?",
+            circleId,
+            user.id,
+          );
+          for (const cm of circleMembers) {
+            void notifyUser(cm.user_id, {
+              kind: "circle_guide",
+              title: `New ${kind} in ${circleRow.title}`,
+              body: `${user.name} shared "${title}"`,
+              refType: "circle",
+              refId: circleId,
+            });
+          }
           return send(201, {
             guide: {
               id,
@@ -2505,6 +2784,20 @@ export function createApi({
             message,
             clock(),
           );
+          const otherMembers = await all(
+            "SELECT user_id FROM room_members WHERE room_id=? AND user_id!=?",
+            roomId,
+            user.id,
+          );
+          for (const m of otherMembers) {
+            void notifyUser(m.user_id, {
+              kind: "room_message",
+              title: `New message in ${room.name}`,
+              body: `${user.name}: ${message.slice(0, 120)}`,
+              refType: "room",
+              refId: roomId,
+            });
+          }
           return send(201, { id: Number(result.lastInsertRowid) });
         }
       }

@@ -28,6 +28,7 @@ import { AvatarView } from "./components/AvatarView";
 import { pickCredentialDocument, type PickedFile } from "./components/MediaPickers";
 import { PrivacyPolicyModal } from "./components/PrivacyPolicyModal";
 import { SupportModal } from "./components/SupportModal";
+import { GuideVerifyChatModal } from "./components/GuideVerifyChatModal";
 import { useI18n } from "./i18n";
 import { useTheme } from "./theme";
 import {
@@ -122,6 +123,7 @@ export function AccountScreen({
   // Modals
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
+  const [guideChatOpen, setGuideChatOpen] = useState(false);
 
   // Auth form state
   const [authMode, setAuthMode] = useState<AuthMode>("login");
@@ -411,7 +413,7 @@ export function AccountScreen({
         </Pressable>
       </View>
       <Text style={{ fontSize: 11, color: palette.muted, textAlign: "center" }}>
-        Moxie v1.6.1 · Grounded everyday wellness
+        Moxie v1.6.2 · Grounded everyday wellness
       </Text>
     </View>
   );
@@ -751,6 +753,14 @@ export function AccountScreen({
                   setApplyBio(user.bio || "");
                   setShowGuideApply((v) => !v);
                 }}
+              />
+            )}
+            {user.verificationStatus && user.verificationStatus !== "none" && (
+              <Button
+                subtle
+                icon="message-circle"
+                title="Guide Verification Chat & Docs"
+                onPress={() => setGuideChatOpen(true)}
               />
             )}
           </View>
@@ -1276,6 +1286,12 @@ export function AccountScreen({
       <SupportModal
         visible={supportOpen}
         onClose={() => setSupportOpen(false)}
+        token={token}
+      />
+
+      <GuideVerifyChatModal
+        visible={guideChatOpen}
+        onClose={() => setGuideChatOpen(false)}
         token={token}
       />
     </View>
