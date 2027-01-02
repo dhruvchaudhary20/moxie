@@ -17,11 +17,14 @@ import type { ActivityViewProps } from "./types";
 
 const PRESET_LIGHT = ["#2E241E", "#C8674B", "#7E834B", "#4E6B82", "#CE9334", "#75526B"];
 const PRESET_DARK = ["#F6F0D8", "#E4886A", "#A4AD6C", "#87A6C0", "#EAB456", "#BC92B0"];
+const BRUSH_SIZES = [2, 4, 8, 14] as const;
+const ERASER_SIZES = [10, 20, 34, 48] as const;
 
 type Stroke = {
   points: Point[];
   color: string;
   length: number;
+  width: number;
   isEraser?: boolean;
 };
 
@@ -230,6 +233,8 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [activePoints, setActivePoints] = useState<Point[]>([]);
   const [strokeColor, setStrokeColor] = useState(paletteColors[1]);
+  const [brushSize, setBrushSize] = useState<number>(4);
+  const [eraserSize, setEraserSize] = useState<number>(20);
   const [eraserMode, setEraserMode] = useState(false);
   const [wheelOpen, setWheelOpen] = useState(false);
   const [panHandlers, setPanHandlers] = useState<GestureResponderHandlers>({});
@@ -238,6 +243,7 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
 
   const colorRef = useRef(strokeColor);
   const eraserRef = useRef(eraserMode);
+  const widthRef = useRef(eraserMode ? eraserSize : brushSize);
   const activePointsRef = useRef<Point[]>([]);
 
   useEffect(() => {
@@ -246,6 +252,9 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
   useEffect(() => {
     eraserRef.current = eraserMode;
   }, [eraserMode]);
+  useEffect(() => {
+    widthRef.current = eraserMode ? eraserSize : brushSize;
+  }, [eraserMode, eraserSize, brushSize]);
 
   useEffect(() => {
     const readCanvasPoint = (evt: GestureResponderEvent): Point => {
@@ -281,6 +290,7 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
             points: pts,
             color: colorRef.current,
             length,
+            width: widthRef.current,
             isEraser: eraserRef.current,
           },
         ]);
@@ -382,7 +392,7 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
                   key={idx}
                   d={pointsToSvgPath(st.points)}
                   stroke={st.isEraser ? canvasBg : st.color}
-                  strokeWidth={st.isEraser ? 20 : 4}
+                  strokeWidth={st.width || (st.isEraser ? 20 : 4)}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   fill="none"
@@ -392,7 +402,7 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
                 <Path
                   d={pointsToSvgPath(activePoints)}
                   stroke={eraserMode ? canvasBg : strokeColor}
-                  strokeWidth={eraserMode ? 20 : 4}
+                  strokeWidth={eraserMode ? eraserSize : brushSize}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   fill="none"
@@ -514,6 +524,54 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
           </View>
         </View>
 
+        {/* Brush / Eraser Size Selector */}
+        <View style={s.sizeBar}>
+          <Text style={[s.sizeLabel, { color: palette.muted }]}>
+            {eraserMode ? "Eraser size" : "Brush size"}
+          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            {(eraserMode ? ERASER_SIZES : BRUSH_SIZES).map((sz, idx) => {
+              const labels = ["S", "M", "L", "XL"];
+              const active = (eraserMode ? eraserSize : brushSize) === sz;
+              const dotPx = Math.min(20, Math.max(5, Math.round(eraserMode ? sz * 0.42 : sz * 1.15)));
+              return (
+                <Pressable
+                  key={sz}
+                  accessibilityRole="radio"
+                  accessibilityLabel={`${eraserMode ? "Eraser" : "Brush"} size ${labels[idx]}`}
+                  accessibilityState={{ checked: active }}
+                  onPress={() => {
+                    if (eraserMode) setEraserSize(sz);
+                    else setBrushSize(sz);
+                  }}
+                  style={[
+                    s.sizeBtn,
+                    {
+                      backgroundColor: active ? palette.card : "transparent",
+                      borderColor: active
+                        ? eraserMode
+                          ? palette.terracotta
+                          : palette.accent
+                        : palette.border,
+                    },
+                  ]}
+                >
+                  <View
+                    style={{
+                      width: dotPx,
+                      height: dotPx,
+                      borderRadius: dotPx / 2,
+                      backgroundColor: eraserMode
+                        ? palette.muted
+                        : strokeColor,
+                    }}
+                  />
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
         {wheelOpen && !eraserMode && (
           <ColorWheel
             color={strokeColor}
@@ -622,5 +680,25 @@ const s = StyleSheet.create({
     width: 26,
     height: 26,
     borderRadius: 13,
+  },
+  sizeBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    flexWrap: "wrap",
+  },
+  sizeLabel: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+  },
+  sizeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

@@ -411,7 +411,7 @@ export function AccountScreen({
         </Pressable>
       </View>
       <Text style={{ fontSize: 11, color: palette.muted, textAlign: "center" }}>
-        Moxie v1.6.0 · Grounded everyday wellness
+        Moxie v1.6.1 · Grounded everyday wellness
       </Text>
     </View>
   );

@@ -1,5 +1,17 @@
 (() => {
   const STORE_KEY = "moxie.admin.token";
+  const LOCK_ENABLED_KEY = "moxie.admin.lock.enabled";
+  const LOCK_HASH_KEY = "moxie.admin.lock.pinhash";
+  const LOCK_BIO_KEY = "moxie.admin.lock.bio";
+  const LOCK_TIMEOUT_KEY = "moxie.admin.lock.timeout";
+  const LOCK_TIMEOUTS = [
+    { ms: 0, label: "Never (fresh launch)" },
+    { ms: 30000, label: "After 30 sec" },
+    { ms: 60000, label: "After 1 min" },
+    { ms: 300000, label: "After 5 min" },
+    { ms: 900000, label: "After 15 min" },
+  ];
+
   let token = sessionStorage.getItem(STORE_KEY) || "";
   let currentTab = "overview";
   let activeAdmin = null;
@@ -8,6 +20,9 @@
   let guideFilter = "all";
   let guideQuery = "";
   let reportsChartMode = "community";
+  let lockPinDraft = "";
+  let isAppLocked = false;
+  let hiddenAt = null;
 
   const $ = (id) => document.getElementById(id);
   const esc = (v) =>
@@ -53,16 +68,137 @@
     return data;
   }
 
+  async function sha256Hex(str) {
+    if (window.crypto?.subtle) {
+      const buf = await window.crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(`moxie-admin-lock:${str}`),
+      );
+      return Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    }
+    return `fallback:${str}`;
+  }
+
+  function hasNativeFingerprint() {
+    try {
+      return Boolean(window.MoxieAdminNative?.hasFingerprint?.());
+    } catch {
+      return false;
+    }
+  }
+
+  function lockEnabled() {
+    return (
+      localStorage.getItem(LOCK_ENABLED_KEY) === "1" &&
+      Boolean(localStorage.getItem(LOCK_HASH_KEY))
+    );
+  }
+  function lockTimeoutMs() {
+    const raw = localStorage.getItem(LOCK_TIMEOUT_KEY);
+    const n = raw !== null ? Number(raw) : 60000;
+    return Number.isFinite(n) && n >= 0 ? n : 60000;
+  }
+  function lockBioEnabled() {
+    return localStorage.getItem(LOCK_BIO_KEY) !== "0" && hasNativeFingerprint();
+  }
+
+  function updateLockDots(isErr = false) {
+    const dots = document.querySelectorAll("#lock-dots .lock-dot");
+    dots.forEach((d, i) => {
+      d.classList.toggle("filled", i < lockPinDraft.length);
+      d.classList.toggle("err", isErr);
+    });
+  }
+
+  function showLockScreen() {
+    isAppLocked = true;
+    lockPinDraft = "";
+    updateLockDots(false);
+    $("lock-error").classList.add("hidden");
+    $("login-view").classList.add("hidden");
+    $("setup-view").classList.add("hidden");
+    $("change-pass-view").classList.add("hidden");
+    $("app-view").classList.add("hidden");
+    $("admin-lock-view").classList.remove("hidden");
+    const bioBtn = $("lock-bio-btn");
+    if (bioBtn) bioBtn.disabled = !lockBioEnabled();
+    if (lockBioEnabled()) {
+      try {
+        window.MoxieAdminNative.promptFingerprint();
+      } catch {}
+    }
+  }
+
+  window.__moxieAdminBioResult = (ok) => {
+    if (ok && isAppLocked) {
+      unlockToPreviousView();
+    }
+  };
+
+  function unlockToPreviousView() {
+    isAppLocked = false;
+    lockPinDraft = "";
+    $("admin-lock-view").classList.add("hidden");
+    if (activeAdmin) {
+      if (activeAdmin.mustCreateAdmin) showSetup();
+      else if (activeAdmin.mustChangePassword) showChangePassword(activeAdmin);
+      else showApp(activeAdmin);
+    } else {
+      showLogin();
+    }
+  }
+
+  async function verifyLockPin(code) {
+    const saved = localStorage.getItem(LOCK_HASH_KEY);
+    if (!saved) return unlockToPreviousView();
+    const cand = await sha256Hex(code);
+    if (cand === saved) {
+      unlockToPreviousView();
+    } else {
+      lockPinDraft = "";
+      updateLockDots(true);
+      $("lock-error").textContent = "Incorrect passcode.";
+      $("lock-error").classList.remove("hidden");
+      setTimeout(() => updateLockDots(false), 450);
+    }
+  }
+
+  function pushLockDigit(d) {
+    if (!isAppLocked || lockPinDraft.length >= 4) return;
+    $("lock-error").classList.add("hidden");
+    lockPinDraft += d;
+    updateLockDots(false);
+    if (lockPinDraft.length === 4) void verifyLockPin(lockPinDraft);
+  }
+
+  function moveNavSlider(activeBtn) {
+    const nav = $("pill-nav");
+    const slider = $("pill-slider");
+    if (!nav || !slider || !activeBtn) return;
+    const left = activeBtn.offsetLeft;
+    const width = activeBtn.offsetWidth;
+    slider.style.width = `${width}px`;
+    slider.style.transform = `translateX(${left}px)`;
+    slider.style.opacity = "1";
+    // Smoothly horizontally center the selected tab in the pill bar!
+    const targetScroll = Math.max(0, left + width / 2 - nav.clientWidth / 2);
+    nav.scrollTo({ left: targetScroll, behavior: "smooth" });
+  }
+
   function showLogin() {
     $("app-view").classList.add("hidden");
     $("setup-view").classList.add("hidden");
     $("change-pass-view").classList.add("hidden");
+    $("admin-lock-view").classList.add("hidden");
     $("login-view").classList.remove("hidden");
   }
   function showSetup() {
     $("login-view").classList.add("hidden");
     $("app-view").classList.add("hidden");
     $("change-pass-view").classList.add("hidden");
+    $("admin-lock-view").classList.add("hidden");
     $("setup-view").classList.remove("hidden");
   }
   function showChangePassword(admin) {
@@ -70,6 +206,7 @@
     $("login-view").classList.add("hidden");
     $("setup-view").classList.add("hidden");
     $("app-view").classList.add("hidden");
+    $("admin-lock-view").classList.add("hidden");
     $("change-pass-view").classList.remove("hidden");
   }
   function showApp(admin) {
@@ -77,11 +214,12 @@
     $("login-view").classList.add("hidden");
     $("setup-view").classList.add("hidden");
     $("change-pass-view").classList.add("hidden");
+    $("admin-lock-view").classList.add("hidden");
     $("app-view").classList.remove("hidden");
     const initials = (admin?.username || "AD").slice(0, 2).toUpperCase();
     if ($("admin-avatar")) {
       $("admin-avatar").textContent = initials;
-      $("admin-avatar").title = admin?.username || "Admin";
+      $("admin-avatar").title = `${admin?.username || "Admin"} — Profile & Settings`;
     }
     void renderTab(currentTab);
   }
@@ -329,13 +467,25 @@
       primaryLabel: "Overview",
       primaryTab: "overview",
     },
+    profile: {
+      title: "Profile & Security",
+      sub: "Manage your admin account, email verification, password, and App Lock",
+      primaryLabel: "Overview",
+      primaryTab: "overview",
+    },
   };
 
   async function renderTab(tab) {
     currentTab = tab;
+    let activeBtn = null;
     document.querySelectorAll(".nav-pill").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.tab === tab);
+      const isAct = btn.dataset.tab === tab;
+      btn.classList.toggle("active", isAct);
+      if (isAct) activeBtn = btn;
     });
+    if (activeBtn) {
+      requestAnimationFrame(() => moveNavSlider(activeBtn));
+    }
     const m = META[tab] || META.overview;
     $("page-title").textContent = m.title;
     $("page-subtitle").textContent = m.sub;
@@ -344,6 +494,7 @@
     pBtn.onclick = () => void renderTab(m.primaryTab);
 
     const content = $("content");
+    content.className = "fade-view";
     content.innerHTML =
       tab === "overview" || tab === "reports"
         ? `<div class="skel-grid">${'<div class="skel kpi-s"></div>'.repeat(4)}</div><div class="skel chart-s"></div>`
@@ -946,6 +1097,161 @@
         );
       } else if (tab === "db") {
         await renderDbTable("users");
+      } else if (tab === "profile") {
+        const meRes = await api("/api/admin/me");
+        activeAdmin = meRes.admin;
+        const bioAvailable = hasNativeFingerprint();
+        const curTimeout = lockTimeoutMs();
+        const curLockOn = lockEnabled();
+        content.innerHTML = `
+          <div class="split-2">
+            <div class="ice-card" style="margin-bottom:0">
+              <div class="spot-head">
+                <div class="spot-square">${esc((activeAdmin.username || "AD").slice(0, 2).toUpperCase())}</div>
+                <div>
+                  <h3 style="font-size:20px">${esc(activeAdmin.username)}</h3>
+                  <div class="tiny muted">${esc(activeAdmin.email || "No email linked")} ${activeAdmin.emailVerified ? '<span class="chip verified">Verified</span>' : '<span class="chip pending">Unverified</span>'}</div>
+                </div>
+              </div>
+
+              <div class="profile-row">
+                <div>
+                  <strong style="font-size:13.5px">Email verification</strong>
+                  <div class="tiny muted">${activeAdmin.emailVerified ? "Verified via Brevo OTP" : "Verify your admin email with a 6-digit OTP"}</div>
+                </div>
+                ${activeAdmin.emailVerified ? '<span class="chip verified">✓ Verified</span>' : '<button class="btn dark-sm" id="prof-ver-email">Verify Email</button>'}
+              </div>
+              <div id="prof-otp-wrap" class="hidden" style="padding:10px 0">
+                <form id="prof-otp-form" style="max-width:300px">
+                  <label>Enter 6-digit OTP</label>
+                  <input id="prof-otp-input" type="text" maxlength="6" required />
+                  <button type="submit" class="btn dark-sm">Confirm OTP</button>
+                </form>
+              </div>
+
+              <div class="profile-row">
+                <div>
+                  <strong style="font-size:13.5px">Change password</strong>
+                  <div class="tiny muted">Update your admin login password anytime</div>
+                </div>
+                <button class="btn ghost-dark" id="prof-toggle-pw">Update</button>
+              </div>
+              <form id="prof-pw-form" class="hidden" style="padding:10px 0;max-width:360px">
+                <label>New Strong Password</label>
+                <input id="prof-pw-new" type="password" required placeholder="8+ chars, upper, lower, number, symbol" />
+                <label>Confirm Password</label>
+                <input id="prof-pw-cf" type="password" required />
+                <button type="submit" class="btn dark-sm">Save New Password</button>
+              </form>
+
+              <div class="profile-row">
+                <div>
+                  <strong style="font-size:13.5px">Last sign-in</strong>
+                  <div class="tiny muted">${esc(fmtDate(activeAdmin.lastLoginAt))}</div>
+                </div>
+                <span class="chip">${esc(String(lastOverview?.storage || $("storage-label").textContent).toUpperCase())}</span>
+              </div>
+            </div>
+
+            <div class="stack-col">
+              <div class="ice-card" style="margin-bottom:0">
+                <h3 style="font-size:18px;margin-bottom:4px">Security &amp; App Lock</h3>
+                <div class="profile-row">
+                  <div>
+                    <strong style="font-size:13.5px">App Lock (4-digit PIN)</strong>
+                    <div class="tiny muted">${curLockOn ? "Protects console on open & resume" : "Require passcode when opening Admin"}</div>
+                  </div>
+                  <label class="profile-switch">
+                    <input type="checkbox" id="prof-lock-toggle" ${curLockOn ? "checked" : ""} />
+                    <span></span>
+                  </label>
+                </div>
+                <div class="profile-row">
+                  <div>
+                    <strong style="font-size:13.5px">Passcode</strong>
+                    <div class="tiny muted">${localStorage.getItem(LOCK_HASH_KEY) ? "Change your 4-digit PIN" : "Not set yet"}</div>
+                  </div>
+                  <button class="btn ghost-dark" id="prof-set-pin">${localStorage.getItem(LOCK_HASH_KEY) ? "Change PIN" : "Set PIN"}</button>
+                </div>
+                <div class="profile-row">
+                  <div>
+                    <strong style="font-size:13.5px">Fingerprint unlock</strong>
+                    <div class="tiny muted">${bioAvailable ? "Use Android fingerprint on Moxie Admin app" : "Available in the Moxie Admin Android app"}</div>
+                  </div>
+                  <label class="profile-switch">
+                    <input type="checkbox" id="prof-bio-toggle" ${bioAvailable && localStorage.getItem(LOCK_BIO_KEY) !== "0" ? "checked" : ""} ${!bioAvailable || !curLockOn ? "disabled" : ""} />
+                    <span></span>
+                  </label>
+                </div>
+                <div style="padding-top:10px">
+                  <strong style="font-size:13px">Auto-lock timer</strong>
+                  <div class="chip-row">
+                    ${LOCK_TIMEOUTS.map((o) => `<button type="button" class="chip-btn ${curTimeout === o.ms ? "active" : ""}" data-lock-to="${o.ms}">${esc(o.label)}</button>`).join("")}
+                  </div>
+                </div>
+                ${curLockOn ? '<div style="margin-top:14px"><button type="button" class="btn dark-sm" id="prof-lock-now">Lock Now</button></div>' : ""}
+              </div>
+
+              <div class="dark-contrast-card">
+                <h3 style="font-size:18px;color:#f4f7fc">Moxie Admin v1.1.0</h3>
+                <p class="tiny" style="color:rgba(220,227,239,0.72);margin:6px 0 14px">Deep steel-blue server console with encrypted session handling and audited actions.</p>
+                <button type="button" class="btn glass-sm" id="prof-logout">Sign out</button>
+              </div>
+            </div>
+          </div>`;
+
+        if ($("prof-ver-email")) {
+          $("prof-ver-email").addEventListener("click", async () => {
+            try {
+              const res = await api("/api/admin/me/verify/send", { method: "POST", body: { channel: "email" } });
+              $("prof-otp-wrap").classList.remove("hidden");
+              toast(res.delivered ? "OTP sent to your email." : res.devCode ? `Dev OTP: ${res.devCode}` : "Email sender not configured.");
+            } catch (err) { toast(err.message, true); }
+          });
+        }
+        $("prof-otp-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          try {
+            await api("/api/admin/me/verify/confirm", { method: "POST", body: { channel: "email", code: $("prof-otp-input").value.trim() } });
+            toast("Email verified!");
+            await renderTab("profile");
+          } catch (err) { toast(err.message, true); }
+        });
+        $("prof-toggle-pw").addEventListener("click", () => $("prof-pw-form").classList.toggle("hidden"));
+        $("prof-pw-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const np = $("prof-pw-new").value;
+          if (np !== $("prof-pw-cf").value) return toast("Passwords do not match.", true);
+          try {
+            await api("/api/admin/change-password", { method: "POST", body: { newPassword: np } });
+            toast("Password updated!");
+            await renderTab("profile");
+          } catch (err) { toast(err.message, true); }
+        });
+        $("prof-lock-toggle").addEventListener("change", (e) => {
+          if (e.target.checked && !localStorage.getItem(LOCK_HASH_KEY)) {
+            e.target.checked = false;
+            openPinModal();
+            return;
+          }
+          localStorage.setItem(LOCK_ENABLED_KEY, e.target.checked ? "1" : "0");
+          toast(e.target.checked ? "Admin App Lock enabled." : "Admin App Lock disabled.");
+          void renderTab("profile");
+        });
+        $("prof-set-pin").addEventListener("click", openPinModal);
+        if ($("prof-bio-toggle")) {
+          $("prof-bio-toggle").addEventListener("change", (e) => {
+            localStorage.setItem(LOCK_BIO_KEY, e.target.checked ? "1" : "0");
+          });
+        }
+        content.querySelectorAll("[data-lock-to]").forEach((btn) =>
+          btn.addEventListener("click", () => {
+            localStorage.setItem(LOCK_TIMEOUT_KEY, btn.dataset.lockTo);
+            void renderTab("profile");
+          }),
+        );
+        if ($("prof-lock-now")) $("prof-lock-now").addEventListener("click", showLockScreen);
+        $("prof-logout").addEventListener("click", () => void doLogout());
       }
     } catch (err) {
       content.innerHTML = `<div class="banner err">${esc(err.message)}</div>`;
@@ -1073,6 +1379,90 @@
     );
   }
 
+  function openPinModal() {
+    $("pin-1").value = "";
+    $("pin-2").value = "";
+    $("pin-error").classList.add("hidden");
+    $("pin-modal").classList.remove("hidden");
+    $("pin-1").focus();
+  }
+  $("pin-cancel").addEventListener("click", () => $("pin-modal").classList.add("hidden"));
+  $("pin-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const p1 = $("pin-1").value.replace(/\D/g, "");
+    const p2 = $("pin-2").value.replace(/\D/g, "");
+    if (p1.length !== 4) {
+      $("pin-error").textContent = "Enter exactly 4 digits.";
+      $("pin-error").classList.remove("hidden");
+      return;
+    }
+    if (p1 !== p2) {
+      $("pin-error").textContent = "Passcodes do not match.";
+      $("pin-error").classList.remove("hidden");
+      return;
+    }
+    localStorage.setItem(LOCK_HASH_KEY, await sha256Hex(p1));
+    localStorage.setItem(LOCK_ENABLED_KEY, "1");
+    $("pin-modal").classList.add("hidden");
+    toast("Admin App Lock PIN saved.");
+    if (currentTab === "profile") void renderTab("profile");
+  });
+
+  $("lock-pad").querySelectorAll("button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const k = btn.dataset.key;
+      if (k === "bio") {
+        if (lockBioEnabled()) {
+          try { window.MoxieAdminNative.promptFingerprint(); } catch {}
+        }
+      } else if (k === "del") {
+        lockPinDraft = lockPinDraft.slice(0, -1);
+        updateLockDots(false);
+      } else if (/^\d$/.test(k)) {
+        pushLockDigit(k);
+      }
+    });
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (!isAppLocked || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/^\d$/.test(e.key)) {
+      e.preventDefault();
+      pushLockDigit(e.key);
+    } else if (e.key === "Backspace" || e.key === "Delete") {
+      e.preventDefault();
+      lockPinDraft = lockPinDraft.slice(0, -1);
+      updateLockDots(false);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      lockPinDraft = "";
+      updateLockDots(false);
+    } else if (e.key === "Enter" && lockPinDraft.length === 4) {
+      e.preventDefault();
+      void verifyLockPin(lockPinDraft);
+    }
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      hiddenAt = Date.now();
+    } else if (hiddenAt !== null) {
+      const away = Date.now() - hiddenAt;
+      hiddenAt = null;
+      const to = lockTimeoutMs();
+      if (lockEnabled() && to > 0 && away >= to && !isAppLocked) {
+        showLockScreen();
+      }
+    }
+  });
+
+  window.addEventListener("resize", () => {
+    const act = document.querySelector(".pill-nav .nav-pill.active");
+    if (act) moveNavSlider(act);
+  });
+
+  $("admin-avatar").addEventListener("click", () => void renderTab("profile"));
+
   document.querySelectorAll(".nav-pill").forEach((btn) => {
     btn.addEventListener("click", () => void renderTab(btn.dataset.tab));
   });
@@ -1092,7 +1482,6 @@
     sessionStorage.removeItem(STORE_KEY);
     showLogin();
   };
-  $("logout-btn").addEventListener("click", () => void doLogout());
   $("setup-logout").addEventListener("click", () => void doLogout());
   $("cp-logout").addEventListener("click", () => void doLogout());
 
@@ -1185,7 +1574,9 @@
       if (token) {
         try {
           const me = await api("/api/admin/me");
-          if (me.admin?.mustCreateAdmin) showSetup();
+          activeAdmin = me.admin;
+          if (lockEnabled()) showLockScreen();
+          else if (me.admin?.mustCreateAdmin) showSetup();
           else if (me.admin?.mustChangePassword) showChangePassword(me.admin);
           else showApp(me.admin);
         } catch {
@@ -1194,7 +1585,8 @@
           showLogin();
         }
       } else {
-        showLogin();
+        if (lockEnabled()) showLockScreen();
+        else showLogin();
       }
     })
     .catch(() => showLogin());

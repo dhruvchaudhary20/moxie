@@ -2,17 +2,56 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Moxie Admin Console</title>
     <link rel="icon" type="image/png" href="/admin/logo.png" />
     <link rel="stylesheet" href="/admin/admin.css" />
   </head>
   <body>
+    <!-- Admin App Lock Screen -->
+    <div id="admin-lock-view" class="login-wrap hidden">
+      <div class="lock-card">
+        <img src="/admin/logo.png" alt="Moxie Admin" class="lock-logo" />
+        <h1>Moxie Admin is locked</h1>
+        <p class="tiny muted">Enter your 4-digit passcode</p>
+        <div class="lock-dots" id="lock-dots">
+          <span class="lock-dot"></span>
+          <span class="lock-dot"></span>
+          <span class="lock-dot"></span>
+          <span class="lock-dot"></span>
+        </div>
+        <div id="lock-error" class="lock-err hidden"></div>
+        <div class="lock-pad" id="lock-pad">
+          <button type="button" data-key="1">1</button>
+          <button type="button" data-key="2">2</button>
+          <button type="button" data-key="3">3</button>
+          <button type="button" data-key="4">4</button>
+          <button type="button" data-key="5">5</button>
+          <button type="button" data-key="6">6</button>
+          <button type="button" data-key="7">7</button>
+          <button type="button" data-key="8">8</button>
+          <button type="button" data-key="9">9</button>
+          <button type="button" id="lock-bio-btn" data-key="bio" title="Fingerprint unlock" aria-label="Unlock with fingerprint" disabled>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+              <path d="M12 11v4" />
+              <path d="M9.5 19.5c.8-2 1-4.3.7-6.8" />
+              <path d="M14.8 18.8c.5-1.9.6-3.9.2-5.8" />
+              <path d="M7.2 17.5c-.6-2-.5-4.3.4-6.4a4.7 4.7 0 0 1 8.8 0c.5 1.1.7 2.4.7 3.7" />
+              <path d="M4.8 15a8 8 0 0 1 13.7-5.6" />
+              <path d="M6.3 7.6a9.5 9.5 0 0 1 11.4 0" />
+            </svg>
+          </button>
+          <button type="button" data-key="0">0</button>
+          <button type="button" data-key="del" aria-label="Delete digit">⌫</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Login View -->
     <div id="login-view" class="login-wrap">
       <div class="login-card">
         <div class="brand-row">
-          <img src="/admin/logo.png" alt="Moxie" class="brand-logo" />
+          <img src="/admin/logo.png" alt="Moxie Admin" class="brand-logo" />
           <div>
             <h1>moxie<span>.</span></h1>
             <p class="muted">Server Admin Console</p>
@@ -37,7 +76,7 @@
     <div id="setup-view" class="login-wrap hidden">
       <div class="login-card">
         <div class="brand-row">
-          <img src="/admin/logo.png" alt="Moxie" class="brand-logo" />
+          <img src="/admin/logo.png" alt="Moxie Admin" class="brand-logo" />
           <div>
             <h1>First-Time Setup</h1>
             <p class="muted">Replace default ADMIN_USER</p>
@@ -65,7 +104,7 @@
     <div id="change-pass-view" class="login-wrap hidden">
       <div class="login-card">
         <div class="brand-row">
-          <img src="/admin/logo.png" alt="Moxie" class="brand-logo" />
+          <img src="/admin/logo.png" alt="Moxie Admin" class="brand-logo" />
           <div>
             <h1>Set Your Password</h1>
             <p class="muted">Replace the default password</p>
@@ -86,19 +125,20 @@
       </div>
     </div>
 
-    <!-- Main Dashboard (Framed Rounded Canvas + Floating Glass Top Nav) -->
+    <!-- Main Dashboard (Framed Rounded Canvas + Floating Glass Sliding Pill Nav) -->
     <div id="app-view" class="frame-outer hidden">
       <div class="frame-shell">
         <header class="floating-topbar">
           <div class="top-brand">
-            <img src="/admin/logo.png" alt="Moxie" class="brand-logo sm" />
+            <img src="/admin/logo.png" alt="Moxie Admin" class="brand-logo sm" />
             <div class="brand-meta">
               <span class="brand-title">Moxie Admin</span>
               <span class="brand-sub" id="storage-label">TURSO</span>
             </div>
           </div>
 
-          <nav class="pill-nav" aria-label="Admin sections">
+          <nav class="pill-nav" id="pill-nav" aria-label="Admin sections">
+            <span class="pill-slider" id="pill-slider" aria-hidden="true"></span>
             <button data-tab="overview" class="nav-pill active">Overview</button>
             <button data-tab="reports" class="nav-pill">Reports</button>
             <button data-tab="guides" class="nav-pill">Moderation <span id="badge-guides" class="dot-badge hidden">0</span></button>
@@ -107,13 +147,23 @@
             <button data-tab="tickets" class="nav-pill">Support <span id="badge-tickets" class="dot-badge hidden">0</span></button>
             <button data-tab="admins" class="nav-pill">Admins</button>
             <button data-tab="db" class="nav-pill">Database</button>
+            <button data-tab="profile" class="nav-pill">Profile</button>
           </nav>
 
           <div class="top-actions">
-            <button id="quick-search-btn" class="icon-circle" title="Search users" aria-label="Search users">⌕</button>
-            <button id="refresh-btn" class="icon-circle light" title="Refresh data" aria-label="Refresh data">↻</button>
-            <div id="admin-avatar" class="avatar-circle" title="Admin account">AD</div>
-            <button id="logout-btn" class="btn glass-sm">Sign out</button>
+            <button id="quick-search-btn" class="icon-circle" title="Search users" aria-label="Search users">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <line x1="16.5" y1="16.5" x2="21" y2="21" />
+              </svg>
+            </button>
+            <button id="refresh-btn" class="icon-circle light" title="Refresh data" aria-label="Refresh data">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <polyline points="21 3 21 9 15 9" />
+              </svg>
+            </button>
+            <button id="admin-avatar" class="avatar-circle" title="Open Admin Profile & Settings" aria-label="Admin profile and settings">AD</button>
           </div>
         </header>
 
@@ -125,13 +175,32 @@
             </div>
             <div id="hero-actions" class="hero-actions">
               <button id="export-csv-btn" class="btn glass-sm">↓ Export Summary</button>
-              <button id="hero-primary-btn" class="btn dark-sm">Review Pending</button>
+              <button id="hero-primary-btn" class="btn dark-sm">Review Guides</button>
             </div>
           </div>
 
           <div id="global-toast" class="toast hidden"></div>
           <section id="content"></section>
         </main>
+      </div>
+    </div>
+
+    <!-- Set / Change Admin App Lock PIN Modal -->
+    <div id="pin-modal" class="modal-backdrop hidden">
+      <div class="modal">
+        <h3>Set Admin App Lock PIN</h3>
+        <p class="tiny muted">Stored locally as a SHA-256 hash on this device.</p>
+        <form id="pin-form" autocomplete="off">
+          <label for="pin-1">Enter 4-digit PIN</label>
+          <input id="pin-1" type="password" inputmode="numeric" maxlength="4" required placeholder="••••" />
+          <label for="pin-2">Confirm 4-digit PIN</label>
+          <input id="pin-2" type="password" inputmode="numeric" maxlength="4" required placeholder="••••" />
+          <div id="pin-error" class="banner err hidden"></div>
+          <div class="modal-actions">
+            <button type="button" class="btn ghost-dark" id="pin-cancel">Cancel</button>
+            <button type="submit" class="btn dark">Save PIN</button>
+          </div>
+        </form>
       </div>
     </div>
 

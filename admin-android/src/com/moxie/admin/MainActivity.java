@@ -1,12 +1,20 @@
 package com.moxie.admin;
 
 import android.app.Activity;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
+import android.hardware.fingerprint.FingerprintManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.view.View;
 import android.webkit.DownloadListener;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -20,6 +28,7 @@ public class MainActivity extends Activity {
     private static final String ADMIN_URL = "https://moxie-api-otep.onrender.com/admin";
     private WebView webView;
     private ProgressBar spinner;
+    private CancellationSignal bioCancel;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -41,6 +50,8 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setSupportZoom(false);
+
+        webView.addJavascriptInterface(new AdminNativeBridge(), "MoxieAdminNative");
 
         spinner = new ProgressBar(this);
         FrameLayout.LayoutParams spParams = new FrameLayout.LayoutParams(
@@ -102,6 +113,115 @@ public class MainActivity extends Activity {
         } else {
             webView.loadUrl(ADMIN_URL);
         }
+    }
+
+    private void notifyBioResult(final boolean ok) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (webView != null) {
+                    webView.evaluateJavascript(
+                            "window.__moxieAdminBioResult && window.__moxieAdminBioResult(" + ok + ")",
+                            null
+                    );
+                }
+            }
+        });
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean canUseFingerprint() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return false;
+        }
+        try {
+            if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)) {
+                return false;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                BiometricManager bm = getSystemService(BiometricManager.class);
+                if (bm == null) return false;
+                return bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                        == BiometricManager.BIOMETRIC_SUCCESS;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                BiometricManager bm = getSystemService(BiometricManager.class);
+                if (bm == null) return false;
+                return bm.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS;
+            }
+            FingerprintManager fm = getSystemService(FingerprintManager.class);
+            return fm != null && fm.isHardwareDetected() && fm.hasEnrolledFingerprints();
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private class AdminNativeBridge {
+        @JavascriptInterface
+        public boolean hasFingerprint() {
+            return canUseFingerprint();
+        }
+
+        @JavascriptInterface
+        public void promptFingerprint() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (webView == null) return;
+                    String url = webView.getUrl();
+                    if (url == null || !url.startsWith(ADMIN_URL)) {
+                        notifyBioResult(false);
+                        return;
+                    }
+                    if (!canUseFingerprint() || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                        notifyBioResult(false);
+                        return;
+                    }
+                    try {
+                        if (bioCancel != null && !bioCancel.isCanceled()) {
+                            bioCancel.cancel();
+                        }
+                        bioCancel = new CancellationSignal();
+                        BiometricPrompt prompt = new BiometricPrompt.Builder(MainActivity.this)
+                                .setTitle("Unlock Moxie Admin")
+                                .setSubtitle("Confirm your fingerprint to continue")
+                                .setNegativeButton("Use passcode", getMainExecutor(), new DialogInterface.OnClickListener() {
+                                    @Override
+                                    public void onClick(DialogInterface dialog, int which) {
+                                        notifyBioResult(false);
+                                    }
+                                })
+                                .build();
+                        prompt.authenticate(bioCancel, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                            @Override
+                            public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                                notifyBioResult(true);
+                            }
+
+                            @Override
+                            public void onAuthenticationError(int errorCode, CharSequence errString) {
+                                notifyBioResult(false);
+                            }
+
+                            @Override
+                            public void onAuthenticationFailed() {
+                                // Keep prompt open for retry
+                            }
+                        });
+                    } catch (Exception ignored) {
+                        notifyBioResult(false);
+                    }
+                }
+            });
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (bioCancel != null && !bioCancel.isCanceled()) {
+            bioCancel.cancel();
+        }
+        super.onPause();
     }
 
     @Override
