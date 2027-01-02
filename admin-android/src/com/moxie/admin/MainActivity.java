@@ -7,7 +7,6 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
-import android.hardware.fingerprint.FingerprintManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -149,8 +148,7 @@ public class MainActivity extends Activity {
                 if (bm == null) return false;
                 return bm.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS;
             }
-            FingerprintManager fm = getSystemService(FingerprintManager.class);
-            return fm != null && fm.isHardwareDetected() && fm.hasEnrolledFingerprints();
+            return true;
         } catch (Exception ignored) {
             return false;
         }
