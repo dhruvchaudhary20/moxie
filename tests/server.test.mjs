@@ -442,6 +442,21 @@ test("multi-user mood rooms, inbox notifications, E2EE peer flag, support ticket
   const dbRes = await call("/api/admin/db/admin_audit_logs", adminToken);
   assert.equal(dbRes.status, 200);
   assert.ok(dbRes.data.rows.length >= 2);
+
+  // Clear all user accounts requires heavy confirmation and preserves admins
+  assert.equal(
+    (await call("/api/admin/users/clear-all", adminToken, { confirmPhrase: "NO" })).status,
+    400,
+  );
+  const clearedAll = await call("/api/admin/users/clear-all", adminToken, {
+    confirmPhrase: "CONFIRM",
+    adminUsername: ADMIN_USERNAME,
+    adminPassword: ADMIN_PASS,
+  });
+  assert.equal(clearedAll.status, 200);
+  assert.ok(clearedAll.data.deleted >= 2);
+  assert.equal((await call("/api/admin/users", adminToken)).data.users.length, 0);
+  assert.ok((await call("/api/admin/admins", adminToken)).data.admins.length >= 2);
 });
 
 test("music endpoint supports queryIndex 0|1|2", async (t) => {

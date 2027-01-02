@@ -916,7 +916,7 @@ export function createApi({
       const path = url.pathname;
 
       if (path === "/api/health" && req.method === "GET")
-        return send(200, { ok: true, app: "moxie", version: "1.5.0", storage: db.kind });
+        return send(200, { ok: true, app: "moxie", version: "1.6.0", storage: db.kind });
 
       await ready;
 

@@ -22,110 +22,177 @@ const MONTH_NAMES = [
 ];
 
 /**
- * Chunky rounded white-outlined animated fireball inspired by Duolingo's
- * streak flame, with warm pulsing aura + gentle flicker wiggle.
+ * Realistic multi-layer animated flame with 3 independent swaying tongues,
+ * organic crimson -> amber -> white-gold heat core, and 2 rising sparks.
+ * Accepts `variant` so multiple flames on screen never animate in sync!
  */
 export function GlowingFireball({
   active,
   size = 24,
+  variant = 0,
 }: {
   active: boolean;
   size?: number;
+  variant?: number;
 }) {
-  const [pulse] = useState(() => new Animated.Value(0));
-  const [flicker] = useState(() => new Animated.Value(0));
+  const [outerAnim] = useState(() => new Animated.Value(0));
+  const [midAnim] = useState(() => new Animated.Value(0));
+  const [coreAnim] = useState(() => new Animated.Value(0));
+  const [sparkAnim] = useState(() => new Animated.Value(0));
+  const gradSuffix = useMemo(() => `f${variant}-${Math.round(size)}`, [variant, size]);
 
   useEffect(() => {
     if (!active) return;
-    const pLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, {
-          toValue: 1,
-          duration: 950,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulse, {
-          toValue: 0,
-          duration: 950,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    const fLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(flicker, {
-          toValue: 1,
-          duration: 620,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.timing(flicker, {
-          toValue: -1,
-          duration: 680,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.timing(flicker, {
-          toValue: 0,
-          duration: 540,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    pLoop.start();
-    fLoop.start();
-    return () => {
-      pLoop.stop();
-      fLoop.stop();
-    };
-  }, [active, pulse, flicker]);
+    // Different prime-ish periods & starting delays keep every flame completely unsynced
+    const shift = (variant % 5) * 190;
+    const oDur = 760 + (variant % 3) * 130;
+    const mDur = 530 + (variant % 4) * 95;
+    const cDur = 410 + (variant % 3) * 75;
+    const sDur = 1450 + (variant % 3) * 260;
 
-  const scaleY = active
-    ? pulse.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1.09] })
-    : 1;
-  const scaleX = active
-    ? pulse.interpolate({ inputRange: [0, 1], outputRange: [1.03, 0.96] })
-    : 1;
-  const tilt = active
-    ? flicker.interpolate({ inputRange: [-1, 1], outputRange: ["-4deg", "4deg"] })
-    : "0deg";
+    const l1 = Animated.loop(
+      Animated.sequence([
+        Animated.delay(shift),
+        Animated.timing(outerAnim, { toValue: 1, duration: oDur, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(outerAnim, { toValue: -1, duration: oDur * 0.9, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(outerAnim, { toValue: 0, duration: oDur * 0.75, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ]),
+    );
+    const l2 = Animated.loop(
+      Animated.sequence([
+        Animated.delay((shift + 240) % 500),
+        Animated.timing(midAnim, { toValue: -1, duration: mDur, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(midAnim, { toValue: 1, duration: mDur * 1.1, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(midAnim, { toValue: 0, duration: mDur * 0.8, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ]),
+    );
+    const l3 = Animated.loop(
+      Animated.sequence([
+        Animated.timing(coreAnim, { toValue: 1, duration: cDur, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(coreAnim, { toValue: 0, duration: cDur * 1.15, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ]),
+    );
+    const l4 = Animated.loop(
+      Animated.sequence([
+        Animated.delay((shift + 310) % 700),
+        Animated.timing(sparkAnim, { toValue: 1, duration: sDur, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+        Animated.timing(sparkAnim, { toValue: 0, duration: 0, useNativeDriver: true }),
+      ]),
+    );
+    l1.start();
+    l2.start();
+    l3.start();
+    l4.start();
+    return () => {
+      l1.stop();
+      l2.stop();
+      l3.stop();
+      l4.stop();
+    };
+  }, [active, variant, outerAnim, midAnim, coreAnim, sparkAnim]);
+
+  const outerScaleY = active ? outerAnim.interpolate({ inputRange: [-1, 0, 1], outputRange: [0.95, 1.0, 1.1] }) : 1;
+  const outerTilt = active ? outerAnim.interpolate({ inputRange: [-1, 0, 1], outputRange: ["-6deg", "0deg", "6deg"] }) : "0deg";
+  const midScaleY = active ? midAnim.interpolate({ inputRange: [-1, 0, 1], outputRange: [1.08, 0.98, 1.04] }) : 1;
+  const midShiftX = active ? midAnim.interpolate({ inputRange: [-1, 0, 1], outputRange: [-1.2, 0, 1.4] }) : 0;
+  const coreScale = active ? coreAnim.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.08] }) : 1;
+  const sparkY = active ? sparkAnim.interpolate({ inputRange: [0, 1], outputRange: [0, -size * 0.42] }) : 0;
+  const sparkOpacity = active ? sparkAnim.interpolate({ inputRange: [0, 0.25, 0.85, 1], outputRange: [0, 0.95, 0.35, 0] }) : 0;
+
   return (
-    <View
-      style={{
-        width: size + 4,
-        height: size + 4,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <Animated.View style={{ transform: [{ scaleX }, { scaleY }, { rotate: tilt }] }}>
+    <View style={{ width: size + 4, height: size + 6, alignItems: "center", justifyContent: "flex-end" }}>
+      {active && (
+        <>
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              top: size * 0.22,
+              left: size * (variant % 2 === 0 ? 0.24 : 0.62),
+              width: 3,
+              height: 3,
+              borderRadius: 1.5,
+              backgroundColor: "#FFD454",
+              opacity: sparkOpacity,
+              transform: [{ translateY: sparkY }],
+            }}
+          />
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              top: size * 0.35,
+              left: size * (variant % 2 === 0 ? 0.66 : 0.28),
+              width: 2.2,
+              height: 2.2,
+              borderRadius: 1.1,
+              backgroundColor: "#FF8424",
+              opacity: sparkOpacity,
+              transform: [{ translateY: sparkY }],
+            }}
+          />
+        </>
+      )}
+
+      {/* Layer 1: Outer crimson-orange organic tongue */}
+      <Animated.View
+        style={{
+          position: "absolute",
+          bottom: 1,
+          transform: [{ scaleY: outerScaleY }, { rotate: outerTilt }],
+        }}
+      >
         <Svg width={size} height={size} viewBox="0 0 36 36">
           <Defs>
-            <LinearGradient id="duoOuterFlame" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0%" stopColor={active ? "#FF6B1A" : "#6F6459"} />
-              <Stop offset="55%" stopColor={active ? "#FF9600" : "#7E7165"} />
-              <Stop offset="100%" stopColor={active ? "#FFB800" : "#908377"} />
-            </LinearGradient>
-            <LinearGradient id="duoInnerFlame" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0%" stopColor={active ? "#FFF3A1" : "#B5A89B"} />
-              <Stop offset="100%" stopColor={active ? "#FFD000" : "#9E9184"} />
+            <LinearGradient id={`outer-${gradSuffix}`} x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0%" stopColor={active ? "#D92A0B" : "#665C52"} />
+              <Stop offset="50%" stopColor={active ? "#FF5C0A" : "#786C61"} />
+              <Stop offset="100%" stopColor={active ? "#FF9200" : "#8B7F73"} />
             </LinearGradient>
           </Defs>
-          {/* Crisp white sticker outline like Duolingo */}
           <Path
-            d="M17.8 2.6C17.8 2.6 26.8 9.2 28.4 17.8C29.7 25.1 24.7 32.8 18 32.8C11.1 32.8 6.4 27.6 6.8 20.6C7 16.5 8.8 12.8 11.4 10.6C12 12.9 13.1 14 14.2 14.1C13.6 9.3 17.8 2.6 17.8 2.6Z"
-            fill="url(#duoOuterFlame)"
-            stroke={active ? "#FFFFFF" : "rgba(255,255,255,0.22)"}
-            strokeWidth={active ? 2.4 : 1.2}
-            strokeLinejoin="round"
+            d="M18.4 1.8C18 6.4 24.4 9.6 26.8 15.2C29.4 21.1 26.6 31.8 18 33.4C9.5 32.1 6.4 22.8 9 16.4C10.5 12.6 13.4 11.4 13.8 8.2C15.2 10.6 15.8 12.1 16.8 11.8C17.2 8.2 16.6 4.5 18.4 1.8Z"
+            fill={`url(#outer-${gradSuffix})`}
           />
-          {/* Inner glowing gold teardrop */}
+        </Svg>
+      </Animated.View>
+
+      {/* Layer 2: Independent swaying amber-orange mid flame */}
+      <Animated.View
+        style={{
+          position: "absolute",
+          bottom: 2,
+          transform: [{ scaleY: midScaleY }, { translateX: midShiftX }],
+        }}
+      >
+        <Svg width={size * 0.72} height={size * 0.76} viewBox="0 0 28 30">
+          <Defs>
+            <LinearGradient id={`mid-${gradSuffix}`} x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0%" stopColor={active ? "#FF7E14" : "#8D8074"} />
+              <Stop offset="65%" stopColor={active ? "#FFB400" : "#9E9185"} />
+              <Stop offset="100%" stopColor={active ? "#FFE066" : "#ACA093"} />
+            </LinearGradient>
+          </Defs>
           <Path
-            d="M18 15.8C18 15.8 22.8 20.1 22.6 24.3C22.4 27.5 20.4 29.4 18 29.4C15.6 29.4 13.6 27.5 13.5 24.3C13.3 20.2 18 15.8 18 15.8Z"
-            fill="url(#duoInnerFlame)"
+            d="M14.2 1.5C15.8 6.5 22.2 11.4 22.4 18.2C22.6 24 18.8 28.4 14 28.8C9.2 28.4 5.4 24 5.8 18C6.2 12.2 11.2 8 14.2 1.5Z"
+            fill={`url(#mid-${gradSuffix})`}
+          />
+        </Svg>
+      </Animated.View>
+
+      {/* Layer 3: Pulsing bright white-gold inner core */}
+      <Animated.View
+        style={{
+          position: "absolute",
+          bottom: 3,
+          transform: [{ scale: coreScale }],
+        }}
+      >
+        <Svg width={size * 0.42} height={size * 0.44} viewBox="0 0 18 20">
+          <Path
+            d="M9 1C11 5.2 15.2 8.8 15 13.4C14.8 16.8 12.3 19 9 19C5.7 19 3.2 16.8 3 13.4C2.8 8.8 7 5.2 9 1Z"
+            fill={active ? "#FFF6BF" : "#C4B9AE"}
+            opacity={active ? 0.96 : 0.6}
           />
         </Svg>
       </Animated.View>
@@ -191,7 +258,7 @@ export function CompactStreakStrip({
     <View style={{ gap: 12 }}>
       <View style={s.headerRow}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <GlowingFireball active={streak > 0} size={26} />
+          <GlowingFireball active={streak > 0} size={26} variant={1} />
           <Text style={[s.streakText, { color: textCol }]}>
             {streak > 0
               ? `${streak} ${t.dayStreakExcl}`
@@ -393,7 +460,7 @@ export function StreakCalendarModal({
               <Text style={s.bannerNum}>{streak}</Text>
               <Text style={s.bannerSub}>{t.dayStreakExcl}</Text>
             </View>
-            <GlowingFireball active={streak > 0} size={58} />
+            <GlowingFireball active={streak > 0} size={58} variant={2} />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close calendar"

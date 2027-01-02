@@ -957,9 +957,12 @@
     const data = await api(`/api/admin/users?q=${encodeURIComponent(query)}`);
     content.innerHTML = `
       <div class="ice-card">
-        <div class="search-bar">
-          <input id="user-search" type="text" placeholder="Search name or email…" value="${esc(query)}" />
-          <button id="user-search-btn" class="btn dark-sm">Search</button>
+        <div class="row-between" style="margin-bottom:12px">
+          <div class="search-bar" style="margin-bottom:0;flex:1">
+            <input id="user-search" type="text" placeholder="Search name or email…" value="${esc(query)}" />
+            <button id="user-search-btn" class="btn dark-sm">Search</button>
+          </div>
+          <button id="clear-all-users-btn" class="btn danger">Clear All Accounts</button>
         </div>
         <div class="table-wrap">
           <table>
@@ -988,6 +991,19 @@
     $("user-search-btn").addEventListener("click", () =>
       void renderUsersTable($("user-search").value.trim()),
     );
+    $("clear-all-users-btn").addEventListener("click", () => {
+      openHeavyConfirm({
+        title: "Clear ALL User Accounts",
+        warning: `Permanently delete ALL ${data.users.length} user account(s), along with their Circles, Rooms, connections, messages, notifications, and support tickets? Admin accounts are preserved.`,
+        execute: async (creds) => {
+          const res = await api("/api/admin/users/clear-all", {
+            method: "POST",
+            body: creds,
+          });
+          toast(`Cleared ${res.deleted} user account(s).`);
+        },
+      });
+    });
     $("user-search").addEventListener("keydown", (e) => {
       if (e.key === "Enter") void renderUsersTable($("user-search").value.trim());
     });

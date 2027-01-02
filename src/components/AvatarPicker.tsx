@@ -2,6 +2,7 @@ import React from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { readAsStringAsync } from "expo-file-system/legacy";
+import { clearAutoLockSuppression, suppressNextAutoLock } from "./AppLockGate";
 import { useTheme } from "../theme";
 import { Icon } from "../ui";
 import { AVATAR_PRESETS, AvatarView } from "./AvatarView";
@@ -28,11 +29,14 @@ async function cropSquareOnWeb(uri: string): Promise<string> {
 }
 
 export async function pickCroppedAvatar(): Promise<string | null> {
+  suppressNextAutoLock();
   const res = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ["images"],
     allowsEditing: true,
     aspect: [1, 1],
     quality: 0.72,
+  }).finally(() => {
+    setTimeout(clearAutoLockSuppression, 1200);
   });
   if (res.canceled || !res.assets?.[0]) return null;
   const asset = res.assets[0];

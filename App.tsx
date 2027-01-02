@@ -511,8 +511,8 @@ function formatLogLine(log: ActivityLog): { title: string; detail: string; icon:
       };
     case "doodle":
       return {
-        title: "Doodle sketch",
-        detail: `${log.strokeCount} strokes · ${log.pathLength}px`,
+        title: "Drawing saved",
+        detail: "Private on-device sketch",
         icon: "edit-3",
       };
     case "music":
@@ -949,6 +949,33 @@ function Moxie() {
 
             <ThemeToggle />
 
+            {Platform.OS === "web" && (
+              <Pressable
+                accessibilityRole="link"
+                onPress={() =>
+                  void Linking.openURL(
+                    "https://github.com/dhruvchaudhary20/moxie/releases/latest",
+                  )
+                }
+                style={[
+                  s.sideWidget,
+                  {
+                    backgroundColor: palette.sageMist,
+                    borderColor: palette.accent,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    paddingVertical: 10,
+                  },
+                ]}
+              >
+                <Icon name="download" size={14} color={palette.accent} />
+                <Text style={{ fontSize: 12, fontWeight: "700", color: palette.ink }}>
+                  Android App (APK) ↗
+                </Text>
+              </Pressable>
+            )}
+
             <View
               style={[
                 s.sideWidget,
@@ -1030,7 +1057,7 @@ function Moxie() {
                     : screen === "confirm"
                       ? t.yourCheckIn
                       : screen === "settings"
-                        ? t.settings.toUpperCase()
+                        ? "PREFERENCES"
                         : screen === "account"
                           ? t.accountData
                           : t.activeSession}
@@ -1995,7 +2022,7 @@ function Moxie() {
                         ]}
                       >
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                          <GlowingFireball active={streak > 0} size={28} />
+                          <GlowingFireball active={streak > 0} size={28} variant={0} />
                           <StatPop
                             value={streak}
                             color={palette.amber}

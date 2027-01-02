@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Crypto from "expo-crypto";
+import Svg, { Path } from "react-native-svg";
 import { useI18n } from "../i18n";
 import { useTheme } from "../theme";
 import { triggerHaptic } from "../services/haptics";
@@ -10,13 +11,46 @@ import { Icon, MoxieMark, serif } from "../ui";
 const LOCK_ENABLED_KEY = "moxie.applock.enabled.v1";
 const LOCK_PIN_HASH_KEY = "moxie.applock.pinhash.v1";
 const LOCK_BIO_KEY = "moxie.applock.bio.v1";
+const LOCK_TIMEOUT_KEY = "moxie.applock.timeout.v1";
+
+export const LOCK_TIMEOUT_OPTIONS: { ms: number; label: string }[] = [
+  { ms: 0, label: "Never (fresh launch only)" },
+  { ms: 30_000, label: "After 30 sec" },
+  { ms: 60_000, label: "After 1 min" },
+  { ms: 300_000, label: "After 5 min" },
+  { ms: 900_000, label: "After 15 min" },
+];
 
 export type LockPrefs = {
   enabled: boolean;
   hasPin: boolean;
   biometrics: boolean;
   biometricType: string;
+  timeoutMs: number;
 };
+
+// Temporarily skip auto-lock when launching OS media pickers / camera / file browser
+let suppressUntil = 0;
+export function suppressNextAutoLock(durationMs = 120_000) {
+  suppressUntil = Date.now() + durationMs;
+}
+export function clearAutoLockSuppression() {
+  suppressUntil = 0;
+}
+
+function FingerprintGlyph({ color, size = 24 }: { color: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M12 11v4" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+      <Path d="M9.5 19.5c.8-2 1-4.3.7-6.8" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+      <Path d="M14.8 18.8c.5-1.9.6-3.9.2-5.8" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+      <Path d="M7.2 17.5c-.6-2-.5-4.3.4-6.4a4.7 4.7 0 0 1 8.8 0c.5 1.1.7 2.4.7 3.7" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+      <Path d="M4.8 15a8 8 0 0 1 13.7-5.6" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+      <Path d="M19.3 12.2c.2 1.2.1 2.4-.2 3.6" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+      <Path d="M6.3 7.6a9.5 9.5 0 0 1 11.4 0" stroke={color} strokeWidth={1.6} strokeLinecap="round" opacity={0.75} />
+    </Svg>
+  );
+}
 
 async function hashPin(pin: string) {
   return await Crypto.digestStringAsync(
@@ -33,8 +67,9 @@ export async function getBiometricLabel(): Promise<string> {
     const enrolled = await LA.isEnrolledAsync();
     if (!has || !enrolled) return "Unavailable on this device";
     const types = await LA.supportedAuthenticationTypesAsync();
-    if (types.includes(LA.AuthenticationType.FACIAL_RECOGNITION)) return "Face unlock";
+    // Always prioritize Fingerprint over Face unlock!
     if (types.includes(LA.AuthenticationType.FINGERPRINT)) return "Fingerprint";
+    if (types.includes(LA.AuthenticationType.FACIAL_RECOGNITION)) return "Fingerprint / Biometrics";
     return "Device biometrics";
   } catch {
     return "Unavailable";
@@ -42,17 +77,21 @@ export async function getBiometricLabel(): Promise<string> {
 }
 
 export async function loadLockPrefs(): Promise<LockPrefs> {
-  const [en, pinHash, bio, bioLabel] = await Promise.all([
+  const [en, pinHash, bio, timeoutRaw, bioLabel] = await Promise.all([
     AsyncStorage.getItem(LOCK_ENABLED_KEY).catch(() => null),
     AsyncStorage.getItem(LOCK_PIN_HASH_KEY).catch(() => null),
     AsyncStorage.getItem(LOCK_BIO_KEY).catch(() => null),
+    AsyncStorage.getItem(LOCK_TIMEOUT_KEY).catch(() => null),
     getBiometricLabel(),
   ]);
+  const parsed = timeoutRaw !== null ? Number(timeoutRaw) : 60_000;
+  const timeoutMs = Number.isFinite(parsed) && parsed >= 0 ? parsed : 60_000;
   return {
     enabled: en === "1",
     hasPin: Boolean(pinHash),
     biometrics: bio !== "0",
     biometricType: bioLabel,
+    timeoutMs,
   };
 }
 
@@ -70,6 +109,10 @@ export async function setAppLockBiometrics(next: boolean) {
   await AsyncStorage.setItem(LOCK_BIO_KEY, next ? "1" : "0");
 }
 
+export async function setAppLockTimeout(ms: number) {
+  await AsyncStorage.setItem(LOCK_TIMEOUT_KEY, String(Math.max(0, ms)));
+}
+
 export function AppLockGate({ children }: { children: React.ReactNode }) {
   const { palette } = useTheme();
   const { t } = useI18n();
@@ -78,13 +121,14 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
   const [pinInput, setPinInput] = useState("");
   const [errMsg, setErrMsg] = useState("");
   const [bioAllowed, setBioAllowed] = useState(true);
-  const [bioLabel, setBioLabel] = useState("Biometrics");
   const pinRef = useRef("");
+  const backgroundAtRef = useRef<number | null>(null);
+
   useEffect(() => {
     pinRef.current = pinInput;
   }, [pinInput]);
 
-  const promptBiometrics = async () => {
+  const promptBiometrics = useCallback(async () => {
     if (Platform.OS === "web") return;
     try {
       const LA = await import("expo-local-authentication");
@@ -92,26 +136,28 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
       const enrolled = await LA.isEnrolledAsync();
       if (!ok || !enrolled) return;
       const res = await LA.authenticateAsync({
-        promptMessage: "Unlock Moxie",
+        promptMessage: "Unlock Moxie with Fingerprint",
         fallbackLabel: "Use passcode",
+        biometricsSecurityLevel: "strong",
+        disableDeviceFallback: false,
       });
       if (res.success) {
         void triggerHaptic("success");
         setLocked(false);
         setPinInput("");
+        pinRef.current = "";
         setErrMsg("");
       }
     } catch {
-      // Fall back to PIN
+      // Fall back to PIN pad
     }
-  };
+  }, []);
 
   useEffect(() => {
     let active = true;
     void loadLockPrefs().then((p) => {
       if (!active) return;
       setBioAllowed(p.biometrics);
-      setBioLabel(p.biometricType);
       if (p.enabled && p.hasPin) {
         setLocked(true);
         if (p.biometrics && Platform.OS !== "web") void promptBiometrics();
@@ -121,11 +167,30 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
 
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "background") {
+        backgroundAtRef.current = Date.now();
+        return;
+      }
+      if (state === "active") {
+        const bgAt = backgroundAtRef.current;
+        backgroundAtRef.current = null;
+        // Skip auto-lock when returning from media/document/camera pickers
+        if (Date.now() < suppressUntil) {
+          suppressUntil = 0;
+          return;
+        }
+        if (bgAt === null) return;
+        const awayMs = Date.now() - bgAt;
         void loadLockPrefs().then((p) => {
-          if (p.enabled && p.hasPin) {
+          setBioAllowed(p.biometrics);
+          if (!p.enabled || !p.hasPin) return;
+          // timeoutMs === 0 means "Never lock after leaving app (only on fresh launch)"
+          if (p.timeoutMs === 0) return;
+          if (awayMs >= p.timeoutMs) {
             setLocked(true);
             setPinInput("");
+            pinRef.current = "";
             setErrMsg("");
+            if (p.biometrics && Platform.OS !== "web") void promptBiometrics();
           }
         });
       }
@@ -134,28 +199,31 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
       active = false;
       sub.remove();
     };
-  }, []);
+  }, [promptBiometrics]);
 
-  const checkPin = useCallback(async (code: string) => {
-    const saved = await AsyncStorage.getItem(LOCK_PIN_HASH_KEY);
-    if (!saved) {
-      setLocked(false);
-      return;
-    }
-    const candidate = await hashPin(code);
-    if (candidate === saved) {
-      void triggerHaptic("success");
-      setLocked(false);
-      setPinInput("");
-      pinRef.current = "";
-      setErrMsg("");
-    } else {
-      void triggerHaptic("error");
-      setErrMsg(t.incorrectPasscode);
-      setPinInput("");
-      pinRef.current = "";
-    }
-  }, [t.incorrectPasscode]);
+  const checkPin = useCallback(
+    async (code: string) => {
+      const saved = await AsyncStorage.getItem(LOCK_PIN_HASH_KEY);
+      if (!saved) {
+        setLocked(false);
+        return;
+      }
+      const candidate = await hashPin(code);
+      if (candidate === saved) {
+        void triggerHaptic("success");
+        setLocked(false);
+        setPinInput("");
+        pinRef.current = "";
+        setErrMsg("");
+      } else {
+        void triggerHaptic("error");
+        setErrMsg(t.incorrectPasscode);
+        setPinInput("");
+        pinRef.current = "";
+      }
+    },
+    [t.incorrectPasscode],
+  );
 
   // Web physical keyboard support (0-9, Backspace/Delete, Escape, Enter)
   useEffect(() => {
@@ -227,6 +295,8 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
             return (
               <Pressable
                 key={k}
+                accessibilityRole="button"
+                accessibilityLabel="Unlock with fingerprint"
                 disabled={!bioAllowed || Platform.OS === "web"}
                 onPress={() => void promptBiometrics()}
                 style={[
@@ -238,11 +308,7 @@ export function AppLockGate({ children }: { children: React.ReactNode }) {
                   },
                 ]}
               >
-                <Icon
-                  name={bioLabel.toLowerCase().includes("face") ? "smile" : "lock"}
-                  size={20}
-                  color={palette.accent}
-                />
+                <FingerprintGlyph color={palette.accent} size={24} />
               </Pressable>
             );
           }

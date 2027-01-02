@@ -2,14 +2,15 @@
 
 Grounded everyday wellness with private, on-device expression checks, guided micro-activities, local check-in streaks & micro-journaling, Spotify suggestions, Expert-Led Circles, and Multi-User Mood Rooms.
 
-## Download for Android (v1.5.0)
+## Download for Android (v1.6.0)
 
 - **Latest release page:** https://github.com/dhruvchaudhary20/moxie/releases/latest
-- **Direct APK download (`v1.5.0`, Android 7.0+):** https://github.com/dhruvchaudhary20/moxie/releases/download/v1.5.0/Moxie-v1.5.0.apk
+- **Direct User App APK (`v1.6.0`, Android 7.0+):** https://github.com/dhruvchaudhary20/moxie/releases/download/v1.6.0/Moxie-v1.6.0.apk
+- **Direct Admin Console APK (`v1.0.0`, Android 7.0+):** https://github.com/dhruvchaudhary20/moxie/releases/download/v1.6.0/Moxie-Admin-v1.0.0.apk
 
 ## Three Connected Surfaces
 
-1. **Android / iOS App (`Moxie v1.5.0`):** On-device expression scan, 8 interactive activities (including color-wheel painting with no stroke limits, unlimited micro-journal, and 3-2-1 grounding), connected Sunday-start Duolingo-style streak calendar with animated fireball, Day/Month/Year DOB dropdowns, preset + 1:1 cropped profile avatars, Spotify-first music suggestions with bold Spotify buttons, Guide Circles (text/video/image/FAQ + smart search), context-aware Moxie Companion assistant, typing dots in chats, Settings Hub (Theme, expanded 15-language translations, App & Community Notifications, Haptics, App Lock PIN + Biometrics + Web keyboard input, Privacy Policy, Help & Support), E2EE 1-on-1 peer chat, email-only accounts with Brevo OTP verification.
+1. **Android / iOS App (`Moxie v1.6.0`):** On-device expression scan, 8 interactive activities (including color-wheel painting with eraser & no stroke/pixel counts, unlimited micro-journal, and 3-2-1 grounding), realistic multi-layer unsynced flame streak calendar, Day/Month/Year DOB dropdowns, preset + 1:1 cropped profile avatars, Spotify-first music suggestions with bold Spotify buttons, Guide Circles (text/video/image/FAQ + smart search), context-aware Moxie Companion assistant, typing dots in chats, Settings Hub (Theme, 15 languages, Notifications, Haptics, Fingerprint App Lock w/ auto-lock timer & media-picker guard, in-app update checker, Privacy Policy, Help & Support), E2EE 1-on-1 peer chat, and email-only accounts with Brevo OTP verification.
 2. **Standalone Website (`moxie-web`):** Static export built with `npm run build:web` (`dist/`) and configured in `render.yaml` as a separate Render Static Site talking to `https://moxie-api-otep.onrender.com`.
 3. **Server Admin Dashboard (`/admin`):** Served at `https://moxie-api-otep.onrender.com/admin` — first-time login uses `ADMIN_USER` / `ADMIN_PASS` and immediately requires creating your real admin account (username, strong password, email verification), permanently retiring the default bootstrap account. Supports multi-admin management (new admins start on the default password and change it on first login), Guide credential PDF/photo review, user & database explorer, E2EE-aware chat monitoring & clearing, customer support tickets, and audit logs.
 

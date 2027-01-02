@@ -22,6 +22,7 @@ type Stroke = {
   points: Point[];
   color: string;
   length: number;
+  isEraser?: boolean;
 };
 
 function hslToHex(h: number, s: number, l: number): string {
@@ -229,17 +230,22 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [activePoints, setActivePoints] = useState<Point[]>([]);
   const [strokeColor, setStrokeColor] = useState(paletteColors[1]);
+  const [eraserMode, setEraserMode] = useState(false);
   const [wheelOpen, setWheelOpen] = useState(false);
   const [panHandlers, setPanHandlers] = useState<GestureResponderHandlers>({});
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const canvasRef = useRef<React.ElementRef<typeof View>>(null);
 
   const colorRef = useRef(strokeColor);
+  const eraserRef = useRef(eraserMode);
   const activePointsRef = useRef<Point[]>([]);
 
   useEffect(() => {
     colorRef.current = strokeColor;
   }, [strokeColor]);
+  useEffect(() => {
+    eraserRef.current = eraserMode;
+  }, [eraserMode]);
 
   useEffect(() => {
     const readCanvasPoint = (evt: GestureResponderEvent): Point => {
@@ -271,7 +277,12 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
         const length = Math.max(1, polylineLength(pts));
         setStrokes((prev) => [
           ...prev,
-          { points: pts, color: colorRef.current, length },
+          {
+            points: pts,
+            color: colorRef.current,
+            length,
+            isEraser: eraserRef.current,
+          },
         ]);
       }
       activePointsRef.current = [];
@@ -302,6 +313,7 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
   const totalLength = Math.round(
     strokes.reduce((sum, item) => sum + item.length, 0),
   );
+  const canvasBg = isDark ? "#1B1612" : "#FFFDF6";
 
   return (
     <View style={{ gap: 14 }}>
@@ -318,9 +330,9 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
           <Text style={[s.eyebrow, { color: palette.terracotta }]}>
             PAINTING &amp; DOODLE CANVAS
           </Text>
-          <Text style={[s.count, { color: palette.ink }]}>
-            {strokes.length} {strokes.length === 1 ? "stroke" : "strokes"} · {totalLength}px
-          </Text>
+          {eraserMode && (
+            <Text style={[s.count, { color: palette.muted }]}>Eraser active</Text>
+          )}
         </View>
 
         <View
@@ -340,7 +352,7 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
           style={[
             s.canvas,
             {
-              backgroundColor: isDark ? "#1B1612" : "#FFFDF6",
+              backgroundColor: canvasBg,
               borderColor: palette.border,
             },
             Platform.OS === "web"
@@ -353,7 +365,7 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
             <View pointerEvents="none" style={s.emptyHint}>
               <Icon name="edit-3" size={24} color={palette.muted} />
               <Text style={{ color: palette.muted, fontSize: 13 }}>
-                Draw freely — no stroke limits
+                Draw freely here
               </Text>
             </View>
           )}
@@ -369,8 +381,8 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
                 <Path
                   key={idx}
                   d={pointsToSvgPath(st.points)}
-                  stroke={st.color}
-                  strokeWidth={4}
+                  stroke={st.isEraser ? canvasBg : st.color}
+                  strokeWidth={st.isEraser ? 20 : 4}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   fill="none"
@@ -379,8 +391,8 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
               {activePoints.length > 0 && (
                 <Path
                   d={pointsToSvgPath(activePoints)}
-                  stroke={strokeColor}
-                  strokeWidth={4}
+                  stroke={eraserMode ? canvasBg : strokeColor}
+                  strokeWidth={eraserMode ? 20 : 4}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   fill="none"
@@ -393,14 +405,17 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
         <View style={s.toolbar}>
           <View style={s.swatchRow}>
             {paletteColors.map((hex) => {
-              const active = strokeColor.toUpperCase() === hex.toUpperCase();
+              const active = !eraserMode && strokeColor.toUpperCase() === hex.toUpperCase();
               return (
                 <Pressable
                   key={hex}
                   accessibilityRole="button"
                   accessibilityLabel={`Stroke color ${hex}`}
                   accessibilityState={{ selected: active }}
-                  onPress={() => setStrokeColor(hex)}
+                  onPress={() => {
+                    setEraserMode(false);
+                    setStrokeColor(hex);
+                  }}
                   style={[
                     s.swatch,
                     {
@@ -415,12 +430,15 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Open color wheel"
-              onPress={() => setWheelOpen((v) => !v)}
+              onPress={() => {
+                setEraserMode(false);
+                setWheelOpen((v) => !v);
+              }}
               style={[
                 s.wheelToggle,
                 {
-                  backgroundColor: wheelOpen ? palette.accent : palette.card,
-                  borderColor: wheelOpen ? palette.accent : palette.border,
+                  backgroundColor: wheelOpen && !eraserMode ? palette.accent : palette.card,
+                  borderColor: wheelOpen && !eraserMode ? palette.accent : palette.border,
                 },
               ]}
             >
@@ -438,10 +456,41 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
                 style={{
                   fontSize: 12,
                   fontWeight: "700",
-                  color: wheelOpen ? (isDark ? "#14110E" : "#FFFBF0") : palette.ink,
+                  color: wheelOpen && !eraserMode ? (isDark ? "#14110E" : "#FFFBF0") : palette.ink,
                 }}
               >
                 Color wheel
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Toggle eraser"
+              accessibilityState={{ selected: eraserMode }}
+              onPress={() => {
+                setEraserMode((v) => !v);
+                setWheelOpen(false);
+              }}
+              style={[
+                s.wheelToggle,
+                {
+                  backgroundColor: eraserMode ? palette.terracotta : palette.card,
+                  borderColor: eraserMode ? palette.terracotta : palette.border,
+                },
+              ]}
+            >
+              <Icon
+                name="minus-square"
+                size={14}
+                color={eraserMode ? "#FFFBF0" : palette.ink}
+              />
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: "700",
+                  color: eraserMode ? "#FFFBF0" : palette.ink,
+                }}
+              >
+                Eraser
               </Text>
             </Pressable>
           </View>
@@ -465,29 +514,35 @@ export function DoodleActivity({ onFinish }: ActivityViewProps) {
           </View>
         </View>
 
-        {wheelOpen && <ColorWheel color={strokeColor} onSelect={setStrokeColor} />}
+        {wheelOpen && !eraserMode && (
+          <ColorWheel
+            color={strokeColor}
+            onSelect={(hex) => {
+              setEraserMode(false);
+              setStrokeColor(hex);
+            }}
+          />
+        )}
       </View>
 
       <Button
         icon="check"
         title="Finish activity"
         onPress={() => {
-          const usedColors = [...new Set(strokes.map((st) => st.color))];
+          const usedColors = [...new Set(strokes.filter((st) => !st.isEraser).map((st) => st.color))];
           const pathSummary = strokes
+            .filter((st) => !st.isEraser)
             .slice(0, 12)
             .map((st) => pointsToSvgPath(st.points).slice(0, 60))
             .join(" | ");
-          onFinish(
-            `Saved doodle summary: ${strokes.length} strokes (${totalLength}px drawn).`,
-            {
-              type: "doodle",
-              timestamp: Date.now(),
-              strokeCount: strokes.length,
-              pathLength: totalLength,
-              colors: usedColors,
-              pathSummary,
-            },
-          );
+          onFinish("Saved your drawing on this device.", {
+            type: "doodle",
+            timestamp: Date.now(),
+            strokeCount: strokes.length,
+            pathLength: totalLength,
+            colors: usedColors,
+            pathSummary,
+          });
         }}
       />
     </View>

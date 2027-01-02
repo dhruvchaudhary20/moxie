@@ -22,18 +22,36 @@ import {
 import { getSession } from "./services/session";
 import {
   loadLockPrefs,
+  LOCK_TIMEOUT_OPTIONS,
   saveAppLockPin,
   setAppLockBiometrics,
   setAppLockEnabled,
+  setAppLockTimeout,
   type LockPrefs,
 } from "./components/AppLockGate";
 import { AvatarView } from "./components/AvatarView";
 import { PrivacyPolicyModal } from "./components/PrivacyPolicyModal";
 import { SupportModal } from "./components/SupportModal";
 import { useTheme } from "./theme";
-import { Button, cardShadow, Icon, serif, styles as ui, useLayout } from "./ui";
+import { Button, cardShadow, Icon, serif, useLayout } from "./ui";
 
 const NOTIF_SILENT_KEY = "moxie.notifications.silent.v1";
+const APP_VERSION = "1.6.0";
+const RELEASES_URL = "https://github.com/dhruvchaudhary20/moxie/releases/latest";
+const RELEASES_API = "https://api.github.com/repos/dhruvchaudhary20/moxie/releases/latest";
+const WEBSITE_URL = "https://moxie-web.onrender.com";
+
+function isNewerVersion(latestRaw: string, currentRaw: string) {
+  const parse = (v: string) =>
+    v.replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const a = parse(latestRaw);
+  const b = parse(currentRaw);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] ?? 0) > (b[i] ?? 0)) return true;
+    if ((a[i] ?? 0) < (b[i] ?? 0)) return false;
+  }
+  return false;
+}
 
 function SettingRow({
   icon,
@@ -122,6 +140,7 @@ export function SettingsScreen({
     hasPin: false,
     biometrics: true,
     biometricType: Platform.OS === "web" ? "Not available on web" : "Checking…",
+    timeoutMs: 60_000,
   });
 
   const [langModal, setLangModal] = useState(false);
@@ -132,6 +151,12 @@ export function SettingsScreen({
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<{
+    available: boolean;
+    version: string;
+    url: string;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -229,6 +254,40 @@ export function SettingsScreen({
     setLock((prev) => ({ ...prev, biometrics: next }));
   };
 
+  const handleSetTimeout = async (ms: number) => {
+    void triggerHaptic("selection");
+    await setAppLockTimeout(ms);
+    setLock((prev) => ({ ...prev, timeoutMs: ms }));
+  };
+
+  const handleCheckUpdates = async () => {
+    void triggerHaptic("selection");
+    setUpdateChecking(true);
+    setStatusMsg("");
+    try {
+      const res = await fetch(RELEASES_API, {
+        headers: { Accept: "application/vnd.github+json" },
+      });
+      if (!res.ok) throw new Error("Could not check updates");
+      const data = (await res.json()) as { tag_name?: string; html_url?: string };
+      const tag = String(data.tag_name || "").replace(/^v/i, "");
+      if (tag && isNewerVersion(tag, APP_VERSION)) {
+        setUpdateInfo({
+          available: true,
+          version: tag,
+          url: data.html_url || RELEASES_URL,
+        });
+      } else {
+        setUpdateInfo({ available: false, version: APP_VERSION, url: RELEASES_URL });
+        setStatusMsg(`You're on the latest version (v${APP_VERSION}).`);
+      }
+    } catch {
+      void Linking.openURL(RELEASES_URL).catch(() => {});
+    } finally {
+      setUpdateChecking(false);
+    }
+  };
+
   const switchColors = {
     thumb: (val: boolean) => (val ? "#FFFBF0" : isDark ? "#B4A491" : "#FAF6E6"),
     track: {
@@ -244,12 +303,7 @@ export function SettingsScreen({
 
   return (
     <View style={[{ gap: 18 }, isWide && { maxWidth: 680 }]}>
-      <View style={{ gap: 5 }}>
-        <Text style={[ui.eyebrow, { color: palette.terracotta }]}>
-          {t.settings.toUpperCase()}
-        </Text>
-        <Text style={[s.heading, { color: palette.ink }]}>{t.settings}</Text>
-      </View>
+      <Text style={[s.heading, { color: palette.ink }]}>{t.settings}</Text>
 
       {!!statusMsg && (
         <View
@@ -434,10 +488,10 @@ export function SettingsScreen({
         <View style={[s.divider, { backgroundColor: palette.border }]} />
         <SettingRow
           icon="shield"
-          title={`Biometrics (${lock.biometricType})`}
+          title={`Fingerprint unlock`}
           subtitle={
             bioSupported
-              ? "Use Face unlock or Fingerprint to unlock Moxie"
+              ? "Use Fingerprint to unlock Moxie quickly"
               : lock.biometricType
           }
           iconBg={palette.card}
@@ -452,9 +506,48 @@ export function SettingsScreen({
             />
           }
         />
+        <View style={[s.divider, { backgroundColor: palette.border }]} />
+        <View style={{ gap: 8, paddingTop: 2 }}>
+          <Text style={{ fontSize: 12.5, fontWeight: "700", color: palette.ink }}>
+            Auto-lock timer
+          </Text>
+          <Text style={{ fontSize: 11.5, color: palette.muted, lineHeight: 16 }}>
+            Choose how long after leaving Moxie it should ask for your passcode. Switching to file/photo pickers never triggers a lock.
+          </Text>
+          <View style={s.timeoutRow}>
+            {LOCK_TIMEOUT_OPTIONS.map((opt) => {
+              const active = lock.timeoutMs === opt.ms;
+              return (
+                <Pressable
+                  key={opt.ms}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: active }}
+                  onPress={() => void handleSetTimeout(opt.ms)}
+                  style={[
+                    s.timeoutChip,
+                    {
+                      backgroundColor: active ? palette.accent : palette.card,
+                      borderColor: active ? palette.accent : palette.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: "700",
+                      color: active ? (isDark ? "#14110E" : "#FFFBF0") : palette.ink,
+                    }}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
       </View>
 
-      {/* Privacy, Support & About */}
+      {/* Privacy, Updates, Support & About */}
       <View style={cardStyle}>
         <Text style={[s.sectionLabel, { color: palette.muted }]}>
           {t.supportLegal}
@@ -478,13 +571,55 @@ export function SettingsScreen({
         />
         <View style={[s.divider, { backgroundColor: palette.border }]} />
         <SettingRow
+          icon="download"
+          title="Check for updates"
+          subtitle={
+            updateChecking
+              ? "Checking GitHub Releases…"
+              : updateInfo?.available
+                ? `Update v${updateInfo.version} available — tap to download`
+                : `Current version v${APP_VERSION}`
+          }
+          iconBg={palette.amberSoft}
+          iconColor={palette.amber}
+          onPress={() => {
+            if (updateInfo?.available) {
+              void Linking.openURL(updateInfo.url).catch(() => {});
+            } else {
+              void handleCheckUpdates();
+            }
+          }}
+        />
+        {updateInfo?.available && (
+          <View style={{ flexDirection: "row", gap: 8, paddingTop: 2 }}>
+            <View style={{ flex: 1 }}>
+              <Button
+                compact
+                title={`Download v${updateInfo.version} (GitHub)`}
+                icon="download"
+                onPress={() => void Linking.openURL(updateInfo.url).catch(() => {})}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                compact
+                secondary
+                title="Open Website"
+                icon="globe"
+                onPress={() => void Linking.openURL(WEBSITE_URL).catch(() => {})}
+              />
+            </View>
+          </View>
+        )}
+        <View style={[s.divider, { backgroundColor: palette.border }]} />
+        <SettingRow
           icon="info"
           title={t.about}
-          subtitle={t.aboutDesc}
+          subtitle={`Moxie v${APP_VERSION} · Self-care, Circles & E2EE peer chat`}
           iconBg={palette.card}
           iconColor={palette.ink}
           onPress={() => {
-            void Linking.openURL("https://github.com/dhruvchaudhary20/moxie/releases").catch(() => {});
+            void Linking.openURL(RELEASES_URL).catch(() => {});
           }}
         />
       </View>
@@ -765,5 +900,16 @@ const s = StyleSheet.create({
     letterSpacing: 6,
     textAlign: "center",
     fontWeight: "700",
+  },
+  timeoutRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 7,
+  },
+  timeoutChip: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
   },
 });

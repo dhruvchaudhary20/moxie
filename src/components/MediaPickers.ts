@@ -2,6 +2,7 @@ import { Platform } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { readAsStringAsync } from "expo-file-system/legacy";
+import { clearAutoLockSuppression, suppressNextAutoLock } from "./AppLockGate";
 
 export type PickedFile = {
   name: string;
@@ -33,10 +34,13 @@ async function uriToBase64(uri: string, mime: string): Promise<string> {
 }
 
 export async function pickCredentialDocument(): Promise<PickedFile | null> {
+  suppressNextAutoLock();
   const result = await DocumentPicker.getDocumentAsync({
     type: ["application/pdf", "image/jpeg", "image/png", "image/webp"],
     copyToCacheDirectory: true,
     multiple: false,
+  }).finally(() => {
+    setTimeout(clearAutoLockSuppression, 1200);
   });
   if (result.canceled || !result.assets?.[0]) return null;
   const asset = result.assets[0];
@@ -55,10 +59,13 @@ export async function pickCredentialDocument(): Promise<PickedFile | null> {
 export async function pickCircleMedia(
   kind: "image" | "video",
 ): Promise<PickedFile | null> {
+  suppressNextAutoLock();
   const res = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: kind === "video" ? ["videos"] : ["images"],
     quality: 0.72,
     allowsEditing: false,
+  }).finally(() => {
+    setTimeout(clearAutoLockSuppression, 1200);
   });
   if (res.canceled || !res.assets?.[0]) return null;
   const asset = res.assets[0];

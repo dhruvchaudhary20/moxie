@@ -662,6 +662,26 @@ export function createAdminHandler({
       return true;
     }
 
+    if (path === "/api/admin/users/clear-all" && req.method === "POST") {
+      const data = await readJson(req);
+      requireHeavyConfirm(activeAdmin, data);
+      const countRow = await one("SELECT COUNT(*) AS c FROM users");
+      const deletedCount = countRow ? countRow.c : 0;
+      await run("DELETE FROM users");
+      await run(
+        "DELETE FROM rooms WHERE NOT EXISTS(SELECT 1 FROM room_members rm WHERE rm.room_id=rooms.id)",
+      );
+      await audit(
+        actor,
+        "users_clear_all",
+        "users",
+        "all",
+        `Deleted all ${deletedCount} user account(s)`,
+      );
+      send(200, { ok: true, deleted: deletedCount });
+      return true;
+    }
+
     const userModMatch = path.match(/^\/api\/admin\/users\/([a-f0-9-]{36})$/);
     if (userModMatch && req.method === "PATCH") {
       const data = await readJson(req);

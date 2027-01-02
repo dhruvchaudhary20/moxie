@@ -153,10 +153,42 @@ export function WebLandingPage({ onEnter }: { onEnter: () => void }) {
           ))}
         </FadeSlideIn>
 
+        {/* Dedicated Android App Download Card */}
+        <FadeSlideIn delay={150}>
+          <View
+            style={[
+              s.androidCard,
+              {
+                backgroundColor: isDark ? "#232B1D" : palette.sageMist,
+                borderColor: palette.accent,
+              },
+            ]}
+          >
+            <View style={{ flex: 1, gap: 6 }}>
+              <Text style={[s.badgeText, { color: palette.accent }]}>
+                ANDROID APP · V1.6.0
+              </Text>
+              <Text style={[s.featTitle, { color: palette.ink, fontSize: 23 }]}>
+                Carry Moxie in your pocket.
+              </Text>
+              <Text style={{ fontSize: 13.5, color: palette.muted, lineHeight: 20 }}>
+                Install the standalone Android APK (Android 7.0+) for step
+                tracking, motion stretches, fingerprint App Lock, haptic
+                feedback, and private on-device expression scans.
+              </Text>
+            </View>
+            <Button
+              icon="download"
+              title="Download Android APK"
+              onPress={() => void Linking.openURL(APK_URL)}
+            />
+          </View>
+        </FadeSlideIn>
+
         {/* Footer */}
         <View style={[s.footer, { borderTopColor: palette.border }]}>
           <Text style={{ fontSize: 12, color: palette.muted }}>
-            Moxie v1.2 · Grounded everyday wellness
+            Moxie v1.6.0 · Grounded everyday wellness
           </Text>
           <View style={{ flexDirection: "row", gap: 16 }}>
             <Pressable onPress={onEnter}>
@@ -237,6 +269,16 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   featTitle: { fontFamily: serif, fontSize: 19, fontWeight: "700" },
+  androidCard: {
+    borderWidth: 1,
+    borderRadius: 26,
+    padding: 24,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 18,
+    ...cardShadow,
+  },
   footer: {
     borderTopWidth: 1,
     paddingTop: 20,
